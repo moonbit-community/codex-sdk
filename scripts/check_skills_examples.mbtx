@@ -1,0 +1,97 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/core/path",
+}
+----
+
+///|
+fn is_skip_dir(name : StringView) -> Bool {
+  name is (".mooncakes" | "target" | "_build")
+}
+
+///|
+async fn is_dir(path : StringView) -> Bool {
+  @fs.exists(path) && @fs.kind(path) is Directory
+}
+
+///|
+async fn resolve_repo_root() -> String {
+  let cwd = @fs.realpath(".")
+  if is_dir("\{cwd}/skills") {
+    return cwd
+  }
+  let cwd_path = @path.Path(cwd)
+  if cwd_path.basename() == "scripts" {
+    let parent = cwd_path.dirname().to_string()
+    if is_dir("\{parent}/skills") {
+      return parent
+    }
+  }
+  cwd
+}
+
+///|
+/// Find module directories under `root`, skipping dependency and build outputs.
+async fn find_moon_projects(root : String) -> Array[String] {
+  let projects : Array[String] = []
+  @fs.walk(
+    root,
+    async fn(dir, entries) {
+      for name in entries {
+        if name is ("moon.mod" | "moon.mod.json") {
+          if @fs.kind("\{dir}/\{name}") is Regular {
+            projects.push(dir)
+            break
+          }
+        }
+      }
+    },
+    exclude=path => path != root && is_skip_dir(@path.Path(path).basename()),
+    max_concurrency=1,
+  )
+  projects.sort_by(String::lexical_compare)
+  projects
+}
+
+///|
+fn main {
+  let repo_root = resolve_repo_root()
+  let skills_dir = "\{repo_root}/skills"
+  if !is_dir(skills_dir) {
+    println("No skills directory found.")
+    @env.exit(1)
+  }
+  let projects = find_moon_projects(skills_dir)
+  if projects.is_empty() {
+    println("No moon projects found under skills/.")
+    @env.exit(1)
+  }
+  let base = @path.Path(repo_root)
+  let errors : Array[String] = []
+  for project in projects {
+    let rel_path = @path.Path(project).relative(base~).to_string()
+    let result = @process.run(
+      "moon",
+      ["-C", project, "check"],
+      stdout=Collect,
+      stderr=Collect,
+    )
+    if result.exit_code != 0 {
+      let stderr = result.stderr_text()
+      errors.push("\{rel_path}: moon check failed\n\{stderr}")
+    } else {
+      println("  \{rel_path}")
+    }
+  }
+  if !errors.is_empty() {
+    println("\nSkills examples check failed:")
+    for error in errors {
+      println("- \{error}")
+    }
+    @env.exit(1)
+  }
+  println("\nSkills examples check passed (\{projects.length()} projects).")
+}
