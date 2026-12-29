@@ -1,7 +1,7 @@
 ///|
 /// Main entry point: multi-phase workflow.
 /// Pattern: Fan-out → Sequential → Fan-out
-async fn main {
+fn main {
   let config = @app.initialize() catch {
     @app.AppErrors::NeedHelp(message) => {
       @stdio.stdout.write(message)

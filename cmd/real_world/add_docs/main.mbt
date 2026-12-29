@@ -1,5 +1,5 @@
 ///|
-async fn main {
+fn main {
   let config = @app.initialize() catch {
     @app.AppErrors::NeedHelp(message) => {
       @stdio.stdout.write(message)

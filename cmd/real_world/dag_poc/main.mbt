@@ -1,5 +1,5 @@
 ///|
-async fn main {
+fn main {
   let env = @sys.get_env_vars()
   let concurrency = read_env_int(env, "DAG_CONCURRENCY", 2)
   let working_directory = env.get("DAG_WORKDIR").unwrap_or(".")

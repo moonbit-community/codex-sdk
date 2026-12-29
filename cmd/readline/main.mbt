@@ -13,7 +13,7 @@
 // limitations under the License.
 
 ///|
-async fn main {
+fn main {
   let codex = @codex.Codex::new(
     options=@codex.CodexOptions::new(base_url="https://openrouter.ai/api/v1"),
   )

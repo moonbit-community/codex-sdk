@@ -122,7 +122,7 @@ async fn run_task(
 }
 
 ///|
-async fn main {
+fn main {
   let env = @sys.get_env_vars()
   let args = @sys.get_cli_args()
   let (offset, limit, file) = parse_args(args)

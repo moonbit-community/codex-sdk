@@ -230,7 +230,7 @@ async fn solve_task(
 
 ///|
 /// Main entry point with CLI argument parsing and interactive mode
-async fn main {
+fn main {
   let help_message =
     $|
     $|Usage: moon run cmd/task_solver -- [OPTIONS] [TASK]
