@@ -12,10 +12,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
       - name: Set up MoonBit
         if: ${{ matrix.os != 'windows-latest' }}
         run: |
@@ -28,4 +24,4 @@ jobs:
       - name: Validate skills examples
         env:
           MOON_WORK: ${{ github.workspace }}/skills/moon.work
-        run: python scripts/check_skills_examples.py
+        run: moon run --target native scripts/check_skills_examples.mbtx
