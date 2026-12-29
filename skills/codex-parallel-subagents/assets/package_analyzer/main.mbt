@@ -135,7 +135,7 @@ async fn summarize_all(
 }
 
 ///|
-async fn main {
+fn main {
   let workdir = @sys.get_env_vars().get("CODEX_WORKDIR").unwrap_or(".")
   let packages = find_packages(workdir) catch { _ => [] }
   if packages.is_empty() {

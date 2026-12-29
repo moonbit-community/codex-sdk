@@ -19,7 +19,7 @@
 /// `wire_api = "responses"` is set for that provider.
 /// 
 /// Use a model that generates structured outputs.
-async fn main {
+fn main {
   let codex = @codex.Codex::new(options=@codex.CodexOptions::new())
   let thread = codex.start_thread()
   let schema : Json = {

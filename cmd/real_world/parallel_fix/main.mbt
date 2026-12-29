@@ -1,5 +1,5 @@
 ///|
-async fn main {
+fn main {
   let codex = @codex.Codex::new()
   let command_opt = @app.parse_cli_args(@sys.get_cli_args()[1:])
   match command_opt {

@@ -1,7 +1,7 @@
 ///|
 /// Main entry point: parallel task processing workflow.
 /// Pattern: Fan-out with bounded concurrency.
-async fn main {
+fn main {
   let config = @app.initialize() catch {
     @app.AppErrors::NeedHelp(message) => {
       @stdio.stdout.write(message)

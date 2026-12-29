@@ -13,7 +13,7 @@
 // limitations under the License.
 
 ///|
-async fn main {
+fn main {
   let codex = @codex.Codex::new()
   let thread = codex.start_thread()
   try {
