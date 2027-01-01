@@ -16,6 +16,7 @@
 
 ///|
 /// Options for configuring the Codex client.
+#derive(Default)
 struct CodexOptions {
   /// Override the path to the codex executable
   codex_path_override : String?
@@ -31,7 +32,7 @@ struct CodexOptions {
   config_overrides : Array[String]?
   /// Environment variables passed to the Codex CLI process. When provided, the SDK will not inherit variables.
   env : Map[String, String]?
-} derive(Default)
+}
 
 ///|
 pub fn CodexOptions::new(
@@ -74,6 +75,7 @@ pub impl Show for ApprovalMode with fn output(self, logger) {
 
 ///|
 /// Sandbox mode that controls the level of access the agent has.
+#derive(Debug)
 pub(all) enum SandboxMode {
   /// Read-only access
   ReadOnly
@@ -81,7 +83,7 @@ pub(all) enum SandboxMode {
   WorkspaceWrite
   /// Full access (dangerous)
   DangerFullAccess
-} derive(Debug)
+}
 
 ///|
 /// Convert SandboxMode to its string representation for CLI arguments.
@@ -136,6 +138,7 @@ pub impl Show for WebSearchMode with fn output(self, logger) {
 
 ///|
 /// Options for configuring a thread.
+#derive(Default)
 struct ThreadOptions {
   /// The model to use for the thread
   model : String?
@@ -159,7 +162,7 @@ struct ThreadOptions {
   approval_policy : ApprovalMode?
   /// Additional directories to mount into the agent's sandbox
   additional_directories : Array[String]?
-} derive(Default)
+}
 
 ///|
 pub fn ThreadOptions::new(
@@ -198,10 +201,11 @@ pub fn ThreadOptions::new(
 
 ///|
 /// Options for configuring a turn.
+#derive(Default)
 struct TurnOptions {
   /// JSON schema describing the expected agent output
   output_schema : Json?
-} derive(Default)
+}
 
 ///|
 /// Params:

@@ -3,9 +3,10 @@
 /// Customize this file for your specific workflow.
 
 ///|
+#derive(Show)
 pub suberror AppErrors {
   NeedHelp(String)
-} derive(Show)
+}
 
 ///|
 /// Job holds the configuration for the entire workflow.
@@ -56,7 +57,7 @@ pub async fn Job::task_start(config : Job, idx : Int32) -> TaskHandle {
   let item = config.items[idx]
   let total = config.items.length()
   if config.verbose {
-    @stdio.stdout.write("info [\{idx + 1}/\{total}] - Starting: \{item}\n")
+    @stdio.stdout.text.write("info [\{idx + 1}/\{total}] - Starting: \{item}\n")
   }
   // Cache content at setup (not on retry)
   let content = read_item_content(config.project_root, item)
@@ -95,9 +96,10 @@ pub fn TaskHandle::prompt(self : TaskHandle) -> String {
 }
 
 ///|
+#derive(Show)
 pub suberror ValidationError {
   EmptyResponse
-} derive(Show)
+}
 
 ///|
 /// Validate the AI response.
@@ -134,7 +136,7 @@ pub impl Show for TaskResult with fn output(self, logger) {
 /// Finish the task successfully.
 pub async fn TaskHandle::finish(self : TaskHandle) -> TaskResult {
   if self.config.verbose {
-    @stdio.stdout.write("info [\{self.item}] - Completed\n")
+    @stdio.stdout.text.write("info [\{self.item}] - Completed\n")
   }
   // === CUSTOMIZE: Save results, write files, etc. ===
   TaskResult::{ item: self.item, success: true, error: "", }
@@ -143,7 +145,7 @@ pub async fn TaskHandle::finish(self : TaskHandle) -> TaskResult {
 ///|
 /// Handle task failure.
 pub async fn TaskHandle::error(self : TaskHandle, error : Error) -> TaskResult {
-  @stdio.stderr.write("error [\{self.item}] - Failed: \{error}\n")
+  @stdio.stderr.text.write("error [\{self.item}] - Failed: \{error}\n")
   TaskResult::{ item: self.item, success: false, error: error.to_string(), }
 }
 
@@ -162,11 +164,11 @@ pub async fn Job::summarize(config : Job, results : Array[TaskResult]) -> Unit {
     $|Failed: \{failed.length()}
     $|Parallelism: \{config.parallelism}
     $|
-  @stdio.stdout.write(summary)
+  @stdio.stdout.text.write(summary)
   if not(failed.is_empty()) {
-    @stdio.stdout.write("\nFailed items:\n")
+    @stdio.stdout.text.write("\nFailed items:\n")
     for f in failed {
-      @stdio.stdout.write("  - \{f.item}: \{f.error}\n")
+      @stdio.stdout.text.write("  - \{f.item}: \{f.error}\n")
     }
   }
 }
@@ -233,7 +235,7 @@ async fn read_item_content(project_root : String, item : String) -> String {
   for entry in entries {
     if entry.has_suffix(".mbt") {
       let file_path = "\{path}/\{entry}"
-      return @fs.read_file(file_path).text() catch { _ => "" }
+      return @fs.read_text(file_path) catch { _ => "" }
     }
   }
   ""

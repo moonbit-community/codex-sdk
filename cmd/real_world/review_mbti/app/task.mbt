@@ -13,7 +13,9 @@ async fn resolve_files_to_review(argument : Arguments) -> Array[String] {
   let project_root = argument.path
   let all_files : Array[String] = []
   find_mbti_files(project_root, all_files)
-  @stdio.stdout.write("Found \{all_files.length()} mbti file(s) to review\n")
+  @stdio.stdout.text.write(
+    "Found \{all_files.length()} mbti file(s) to review\n",
+  )
   all_files
 }
 

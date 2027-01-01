@@ -19,10 +19,10 @@
 ///|
 /// Check if GitHub CLI (gh) is available
 pub async fn is_available() -> Bool {
-  let (status, _output) = @process.collect_output_merged("which", ["gh"]) catch {
+  let res = @process.run("which", ["gh"], stdout=Discard, stderr=Discard) catch {
     _ => return false
   }
-  status == 0
+  res.exit_code == 0
 }
 
 ///|
@@ -56,25 +56,23 @@ pub async fn create_pr(
   head : String,
 ) -> String raise Error {
   ensure_available()
-  let (pipe, process_read) = @process.read_from_process()
-  let (err_pipe, process_err) = @process.read_from_process()
-  let status = @process.run(
+  let res = @process.run(
     "gh",
     [
       "pr", "create", "--title", title, "--body", body, "--base", base, "--head",
       head,
     ],
-    stdout=process_read,
-    stderr=process_err,
+    stdout=Collect,
+    stderr=Collect,
     cwd=repo_path,
   ) catch {
     e => raise Failure::Failure("Failed to run gh pr create: \{e}")
   }
-  if status != 0 {
-    let error_output = err_pipe.read_all().text().to_string()
+  if res.exit_code != 0 {
+    let error_output = res.stderr_text()
     raise Failure::Failure("gh pr create failed: \{error_output}")
   }
-  pipe.read_all().text().trim(char_set=" \t\n\r").to_owned()
+  res.stdout_text().trim(char_set=" \t\n\r").to_owned()
 }
 
 ///|
@@ -98,7 +96,7 @@ pub fn extract_pr_number(pr_url : StringView) -> Int32? {
 ///|
 /// Get PR state information from GitHub
 pub async fn get_pr_state(repo_path : String, pr_number : Int32) -> PrInfo {
-  let (status, stdout, stderr) = @process.collect_output(
+  let res = @process.run(
     "gh",
     [
       "pr",
@@ -107,20 +105,22 @@ pub async fn get_pr_state(repo_path : String, pr_number : Int32) -> PrInfo {
       "--json",
       "number,url,state,mergeable,reviewDecision",
     ],
+    stdout=Collect,
+    stderr=Collect,
     cwd=repo_path,
   ) catch {
     e => @error.reraise(e)
   }
-  if status != 0 {
+  if res.exit_code != 0 {
     @error.fail(
       (
-        $|Error: \{stdout.text()}\{stderr.text()}
+        $|Error: \{res.stdout_text()}\{res.stderr_text()}
         $|PR Number: \{pr_number}
         $|
       ),
     )
   }
-  let output = stdout.text().trim(char_set=" \t\n\r").to_owned()
+  let output = res.stdout_text().trim(char_set=" \t\n\r").to_owned()
   let json = @json.parse(output) catch {
     e => @error.fail_with("Failed to parse JSON", e)
   }
@@ -133,7 +133,7 @@ pub async fn get_pr_state(repo_path : String, pr_number : Int32) -> PrInfo {
         "mergeable": String(mergeable),
         "reviewDecision": String(review_decision),
         ..
-      }
+      },
     ) => { number: number.to_int(), url, state, mergeable, review_decision, }
     _ => @error.fail("Unexpected JSON format: \{json.stringify()}")
   }
@@ -146,19 +146,21 @@ pub async fn get_pr_comments(
   pr_number : Int32,
 ) -> String raise Error {
   ensure_available()
-  let (status, stdout, stderr) = @process.collect_output(
+  let res = @process.run(
     "gh",
     ["pr", "view", pr_number.to_string(), "--comments"],
+    stdout=Collect,
+    stderr=Collect,
     cwd=repo_path,
   ) catch {
     e => raise Failure::Failure("Failed to fetch PR comments: \{e}")
   }
-  if status != 0 {
+  if res.exit_code != 0 {
     raise Failure::Failure(
-      "Failed to fetch PR comments: \{stdout.text()}\{stderr.text()}",
+      "Failed to fetch PR comments: \{res.stdout_text()}\{res.stderr_text()}",
     )
   }
-  stdout.text()
+  res.stdout_text()
 }
 
 ///|
@@ -171,21 +173,20 @@ pub async fn list_prs_for_branch(
   ensure_available() catch {
     _ => return []
   }
-  let (pipe, process_read) = @process.read_from_process()
-  let status = @process.run(
+  let res = @process.run(
     "gh",
     [
       "pr", "list", "--head", branch, "--json", "number,url,state,mergeable,reviewDecision",
     ],
-    stdout=process_read,
+    stdout=Collect,
     cwd=repo_path,
   ) catch {
     _ => return []
   }
-  if status != 0 {
+  if res.exit_code != 0 {
     return []
   }
-  let output = pipe.read_all().text().trim(char_set=" \t\n\r").to_owned()
+  let output = res.stdout_text().trim(char_set=" \t\n\r").to_owned()
   let json = @json.parse(output) catch { _ => return [] }
   let result = []
   match json {

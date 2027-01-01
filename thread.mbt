@@ -87,12 +87,12 @@ fn Thread::new(
 ///
 /// # Returns
 /// A StreamedTurn containing an async iterator of events
-pub async fn[G] Thread::run_streamed(
+pub async fn Thread::run_streamed(
   self : Thread,
   prompt : String,
   extra_input~ : Input = [],
   turn_options~ : TurnOptions = { output_schema: None, },
-  taskgroup : @async.TaskGroup[G],
+  taskgroup : @async.TaskGroup,
 ) -> StreamedTurn {
   {
     events: self.run_streamed_internal(
@@ -103,12 +103,12 @@ pub async fn[G] Thread::run_streamed(
 
 ///|
 /// Internal implementation of run_streamed that returns the event iterator directly.
-async fn[G] Thread::run_streamed_internal(
+async fn Thread::run_streamed_internal(
   self : Thread,
   prompt : String,
   input : Input,
   turn_options : TurnOptions,
-  taskgroup : @async.TaskGroup[G],
+  taskgroup : @async.TaskGroup,
 ) -> @generator.AsyncGenerator[Event] {
   let input = normalize_input(prompt, input)
   let generator = self.exec.run(
@@ -165,13 +165,13 @@ pub async fn Thread::run(
   extra_input~ : Input = [],
   turn_options~ : TurnOptions = { output_schema: None, },
 ) -> Turn raise Error {
+  let items : Array[ThreadItem] = []
+  let mut final_response = ""
+  let mut usage : Usage? = None
   @async.with_task_group(taskgroup => {
     let generator = self.run_streamed_internal(
       prompt, extra_input, turn_options, taskgroup,
     )
-    let items : Array[ThreadItem] = []
-    let mut final_response = ""
-    let mut usage : Usage? = None
     while generator.next() is Some(event) {
       match event {
         ItemCompleted(item) => {
@@ -187,8 +187,8 @@ pub async fn Thread::run(
       }
     }
     ignore(generator.returns())
-    { items, final_response, usage, }
   })
+  { items, final_response, usage, }
 }
 
 ///|

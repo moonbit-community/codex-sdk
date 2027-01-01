@@ -1,5 +1,5 @@
 import {
-  "moonbitlang/async/process",
+  "moonbitlang/core/async/process",
   "moonbit-community/codex/x/error",
   "moonbitlang/core/string",
   "moonbitlang/core/json",

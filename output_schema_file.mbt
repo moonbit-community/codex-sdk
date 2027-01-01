@@ -23,11 +23,11 @@ async fn create_output_schema_file(schema : Json) -> OutputSchemaFile {
   let dir = @fs.tmpdir(prefix="codex-output-schema-")
   let path = "\{dir}/schema.json"
   @fs.mkdir(dir, permission=0o700)
-  let cleanup = async fn() { @fs.rmdir(dir, recursive=true) }
+  let cleanup = async fn() { @fs.remove(dir, recursive=true) }
   // Remove the temporary directory on failure *and* on cancellation.
   errdefer @async.protect_from_cancel(cleanup)
   let file = @fs.create(path, permission=0o600)
   defer file.close()
-  file.write(schema.stringify(indent=2))
+  file.text.write(schema.stringify(indent=2))
   { schema_path: path, cleanup, }
 }

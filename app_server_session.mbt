@@ -28,6 +28,7 @@ pub async fn[R] Codex::with_app_server_session(
   request_handler? : AppServerRequestHandler,
   body : async (CodexAppSession) -> R,
 ) -> R {
+  let mut result : R? = None
   @async.with_task_group(tg => {
     let connection = self.spawn_app_server(tg, options~)
     defer connection.close()
@@ -36,8 +37,12 @@ pub async fn[R] Codex::with_app_server_session(
     let session = CodexAppSession::new(connection)
     tg.spawn_bg(() => session.pump_events())
     tg.spawn_bg(() => session.serve_requests(request_handler))
-    body(session)
+    result = Some(body(session))
   })
+  match result {
+    Some(value) => value
+    None => @error.fail("app-server session callback did not produce a result")
+  }
 }
 
 ///|
@@ -97,6 +102,7 @@ pub struct CodexAppThread {
 }
 
 ///|
+#derive(Default, Debug)
 pub struct AppTurnStartOptions {
   client_user_message_id : String?
   cwd : String?
@@ -109,7 +115,7 @@ pub struct AppTurnStartOptions {
   summary : AppReasoningSummary?
   personality : AppPersonality?
   output_schema : Json?
-} derive(Default, Debug)
+}
 
 ///|
 pub fn AppTurnStartOptions::new(
@@ -818,7 +824,7 @@ fn AppServerEvent::ends_turn_stream(
     AppRawNotification(rpc_method="turn/completed", ..) => true
     AppRawNotification(
       rpc_method="error",
-      params=Some({ "willRetry": False, .. })
+      params=Some({ "willRetry": False, .. }),
     ) => true
     _ => false
   }

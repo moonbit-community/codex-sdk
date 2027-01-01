@@ -74,16 +74,19 @@ pub struct IsolatedWorkspace {
 /// # Returns
 /// GitRepo instance for the cloned repository
 pub async fn GitRepo::clone(url : String, destination : String) -> GitRepo {
-  let (status, output) = @process.collect_output_merged("git", [
-    "clone", url, destination,
-  ]) catch {
+  let res = @process.run(
+    "git",
+    ["clone", url, destination],
+    stdout=Collect,
+    stderr=DuplicateStdout,
+  ) catch {
     e => @error.reraise(e)
   }
-  if status != 0 {
+  if res.exit_code != 0 {
     @error.fail(
       (
         $|Error: Failed to clone repository \{url}")
-        $|Output: \{output.text()}
+        $|Output: \{res.stdout_text()}
         $|
       ),
     )
@@ -91,15 +94,17 @@ pub async fn GitRepo::clone(url : String, destination : String) -> GitRepo {
   let repo_name = extract_repo_name(url)
   let mut default_branch = None
   try {
-    let (status, output) = @process.collect_output_merged(
+    let res = @process.run(
       "git",
       ["symbolic-ref", "refs/remotes/origin/HEAD", "--short"],
+      stdout=Collect,
+      stderr=DuplicateStdout,
       cwd=destination,
     )
-    if status == 0 {
+    if res.exit_code == 0 {
       default_branch = Some(
         ({
-          let full = output.text().trim().to_owned()
+          let full = res.stdout_text().trim().to_owned()
           full.strip_prefix("origin/").unwrap_or(full)
         }).to_owned(),
       )
@@ -119,33 +124,37 @@ pub async fn GitRepo::clone(url : String, destination : String) -> GitRepo {
 /// # Returns
 /// Some(GitRepo) if found, None otherwise
 pub async fn GitRepo::discover(path : String) -> GitRepo {
-  let (status, output) = @process.collect_output_merged(
+  let res = @process.run(
     "git",
     ["rev-parse", "--is-inside-work-tree"],
+    stdout=Collect,
+    stderr=DuplicateStdout,
     cwd=path,
   ) catch {
     e => @error.fail_with("Failed to discover git repository at " + path, e)
   }
-  if status != 0 {
+  if res.exit_code != 0 {
     @error.fail(
       (
         $|Error: Failed to discover git repository at \{path}"),
-        $|Output: \{output.text()}
+        $|Output: \{res.stdout_text()}
       ),
     )
   }
   // Try to get default branch
   let mut default_branch = None
   try {
-    let (status, output) = @process.collect_output_merged(
+    let res = @process.run(
       "git",
       ["symbolic-ref", "refs/remotes/origin/HEAD", "--short"],
+      stdout=Collect,
+      stderr=DuplicateStdout,
       cwd=path,
     )
-    if status == 0 {
+    if res.exit_code == 0 {
       default_branch = Some(
         ({
-          let full = output.text().trim().to_owned()
+          let full = res.stdout_text().trim().to_owned()
           full.strip_prefix("origin/").unwrap_or(full)
         }).to_owned(),
       )
@@ -159,17 +168,16 @@ pub async fn GitRepo::discover(path : String) -> GitRepo {
 ///|
 /// Get list of existing branches in the repository
 pub async fn GitRepo::existing_branches(self : GitRepo) -> Array[String] {
-  let (pipe, process_write) = @process.read_from_process()
-  let status = @process.run(
+  let res = @process.run(
     "git",
     ["branch", "--list", "--no-color"],
-    stdout=process_write,
+    stdout=Collect,
     cwd=self.path,
   )
-  if status != 0 {
+  if res.exit_code != 0 {
     fail("Failed to list git branches")
   }
-  let output = pipe.read_all().text()
+  let output = res.stdout_text()
   let lines = output.split("\n")
   let result = []
   for line in lines {
@@ -189,17 +197,16 @@ pub async fn GitRepo::existing_branches(self : GitRepo) -> Array[String] {
 ///|
 /// Check if working tree is clean (no uncommitted changes)
 pub async fn GitRepo::is_clean(self : GitRepo) -> Bool {
-  let (pipe, process_write) = @process.read_from_process()
-  let status = @process.run(
+  let res = @process.run(
     "git",
     ["status", "--porcelain"],
-    stdout=process_write,
+    stdout=Collect,
     cwd=self.path,
   )
-  if status != 0 {
+  if res.exit_code != 0 {
     return false
   }
-  let output = pipe.read_all().text()
+  let output = res.stdout_text()
   output.trim().is_empty()
 }
 
@@ -222,11 +229,17 @@ pub async fn GitRepo::create_branch(
   } else {
     ["checkout", "-b", branch_name]
   }
-  let (status, _, stderr) = @process.collect_output("git", args, cwd=self.path) catch {
+  let res = @process.run(
+    "git",
+    args,
+    stdout=Discard,
+    stderr=Collect,
+    cwd=self.path,
+  ) catch {
     e => @error.reraise(e)
   }
-  if status != 0 {
-    @error.fail("Failed to create branch \{branch_name}: \{stderr.text()}")
+  if res.exit_code != 0 {
+    @error.fail("Failed to create branch \{branch_name}: \{res.stderr_text()}")
   }
 }
 
@@ -239,7 +252,7 @@ pub async fn GitRepo::create_branch(
 /// # Returns
 /// True if successful, false otherwise
 pub async fn GitRepo::checkout(self : GitRepo, branch_name : String) -> Bool {
-  @process.run("git", ["checkout", branch_name], cwd=self.path) == 0
+  @process.run("git", ["checkout", branch_name], cwd=self.path).exit_code == 0
 }
 
 ///|
@@ -257,12 +270,12 @@ pub async fn GitRepo::commit(
   add_all~ : Bool = true,
 ) -> Bool {
   if add_all {
-    let add_status = @process.run("git", ["add", "-A"], cwd=self.path)
+    let add_status = @process.run("git", ["add", "-A"], cwd=self.path).exit_code
     if add_status != 0 {
       return false
     }
   }
-  @process.run("git", ["commit", "-m", message], cwd=self.path) == 0
+  @process.run("git", ["commit", "-m", message], cwd=self.path).exit_code == 0
 }
 
 ///|
@@ -289,11 +302,17 @@ pub async fn GitRepo::push(
   if branch is Some(b) {
     args.push(b)
   }
-  let (status, _, stderr) = @process.collect_output("git", args, cwd=self.path) catch {
+  let res = @process.run(
+    "git",
+    args,
+    stdout=Discard,
+    stderr=Collect,
+    cwd=self.path,
+  ) catch {
     e => @error.fail_with("Failed to push to remote \{remote}", e)
   }
-  if status != 0 {
-    @error.fail("Failed to push to remote \{remote}: \{stderr.text()}")
+  if res.exit_code != 0 {
+    @error.fail("Failed to push to remote \{remote}: \{res.stderr_text()}")
   }
 }
 
@@ -303,17 +322,11 @@ pub async fn GitRepo::push(
 /// # Returns
 /// String containing the diff output
 pub async fn GitRepo::diff(self : GitRepo) -> String {
-  let (pipe, process_write) = @process.read_from_process()
-  let status = @process.run(
-    "git",
-    ["diff"],
-    stdout=process_write,
-    cwd=self.path,
-  )
-  if status != 0 {
+  let res = @process.run("git", ["diff"], stdout=Collect, cwd=self.path)
+  if res.exit_code != 0 {
     return ""
   }
-  pipe.read_all().text()
+  res.stdout_text()
 }
 
 ///|
@@ -322,17 +335,16 @@ pub async fn GitRepo::diff(self : GitRepo) -> String {
 /// # Returns
 /// String containing the diff output
 pub async fn GitRepo::diff_staged(self : GitRepo) -> String {
-  let (pipe, process_write) = @process.read_from_process()
-  let status = @process.run(
+  let res = @process.run(
     "git",
     ["diff", "--staged"],
-    stdout=process_write,
+    stdout=Collect,
     cwd=self.path,
   )
-  if status != 0 {
+  if res.exit_code != 0 {
     return ""
   }
-  pipe.read_all().text()
+  res.stdout_text()
 }
 
 ///|
@@ -341,17 +353,16 @@ pub async fn GitRepo::diff_staged(self : GitRepo) -> String {
 /// # Returns
 /// Current branch name or None if detached HEAD
 pub async fn GitRepo::current_branch(self : GitRepo) -> String? {
-  let (pipe, process_write) = @process.read_from_process()
-  let status = @process.run(
+  let res = @process.run(
     "git",
     ["branch", "--show-current"],
-    stdout=process_write,
+    stdout=Collect,
     cwd=self.path,
   )
-  if status != 0 {
+  if res.exit_code != 0 {
     return None
   }
-  let output = pipe.read_all().text().trim().to_owned()
+  let output = res.stdout_text().trim().to_owned()
   if output.is_empty() {
     None
   } else {
@@ -371,17 +382,16 @@ pub async fn GitRepo::get_default_branch(
   self : GitRepo,
   remote~ : String = "origin",
 ) -> String? {
-  let (pipe, process_write) = @process.read_from_process()
-  let status = @process.run(
+  let res = @process.run(
     "git",
     ["symbolic-ref", "refs/remotes/\{remote}/HEAD", "--short"],
-    stdout=process_write,
+    stdout=Collect,
     cwd=self.path,
   )
-  if status != 0 {
+  if res.exit_code != 0 {
     return None
   }
-  let default_branch_full = pipe.read_all().text().trim().to_owned()
+  let default_branch_full = res.stdout_text().trim().to_owned()
   // Extract branch name from "origin/main" -> "main"
   let prefix = "\{remote}/"
   if default_branch_full.has_prefix(prefix) {
@@ -409,7 +419,7 @@ pub async fn GitRepo::fetch(
   if branch is Some(b) {
     args.push(b)
   }
-  @process.run("git", args, cwd=self.path) == 0
+  @process.run("git", args, cwd=self.path).exit_code == 0
 }
 
 ///|
@@ -430,18 +440,20 @@ pub async fn GitRepo::pull(
   if branch is Some(b) {
     args.push(b)
   }
-  let (status, output) = @process.collect_output_merged(
+  let res = @process.run(
     "git",
     args,
+    stdout=Collect,
+    stderr=DuplicateStdout,
     cwd=self.path,
   ) catch {
     e => @error.reraise(e)
   }
-  if status != 0 {
+  if res.exit_code != 0 {
     @error.fail(
       (
         $|Error: Failed to pull from \{remote} \{branch.unwrap_or("")}"),
-        $|Output: \{output.text()}
+        $|Output: \{res.stdout_text()}
       ),
     )
   }
@@ -454,10 +466,10 @@ pub async fn GitRepo::pull(
 /// True if there are staged changes, false otherwise
 pub async fn GitRepo::has_staged_changes(self : GitRepo) -> Bool {
   let status = @process.run(
-    "git",
-    ["diff", "--cached", "--quiet"],
-    cwd=self.path,
-  )
+      "git",
+      ["diff", "--cached", "--quiet"],
+      cwd=self.path,
+    ).exit_code
   // git diff --cached --quiet returns 0 if no staged changes, 1 if staged changes exist
   status != 0
 }
@@ -468,18 +480,20 @@ pub async fn GitRepo::has_staged_changes(self : GitRepo) -> Bool {
 /// # Returns
 /// True if there are uncommitted changes, false otherwise
 pub async fn GitRepo::has_changes(self : GitRepo) -> Bool {
-  let (status, output) = @process.collect_output_merged(
+  let res = @process.run(
     "git",
     ["status", "--porcelain"],
+    stdout=Collect,
+    stderr=DuplicateStdout,
     cwd=self.path,
   ) catch {
     e => @error.reraise(e)
   }
-  if status != 0 {
-    @error.fail("Failed to check git status: \{output.text()}")
+  if res.exit_code != 0 {
+    @error.fail("Failed to check git status: \{res.stdout_text()}")
   }
   // If output is not empty, there are changes (tracked or untracked)
-  !output.text().trim().is_empty()
+  !res.stdout_text().trim().is_empty()
 }
 
 ///|
@@ -503,7 +517,7 @@ pub async fn GitRepo::create_workspace(
   } else {
     ["worktree", "add", path, branch]
   }
-  let status = @process.run("git", args, cwd=self.path)
+  let status = @process.run("git", args, cwd=self.path).exit_code
   if status != 0 {
     return None
   }
@@ -549,7 +563,7 @@ pub async fn[T] with_workspace(
 pub async fn IsolatedWorkspace::cleanup(self : IsolatedWorkspace) -> Unit {
   // Try to remove worktree, force if necessary
   let args = ["worktree", "remove", self.path]
-  if @process.run("git", args, cwd=self.repo.path) != 0 {
+  if @process.run("git", args, cwd=self.repo.path).exit_code != 0 {
     let force_args = ["worktree", "remove", self.path, "--force"]
     @process.run("git", force_args, cwd=self.repo.path) |> ignore
   }

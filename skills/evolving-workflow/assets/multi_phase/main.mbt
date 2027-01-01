@@ -4,13 +4,13 @@
 async fn main {
   let config = @app.initialize() catch {
     @app.AppErrors::NeedHelp(message) => {
-      @stdio.stdout.write(message)
+      @stdio.stdout.text.write(message)
       return
     }
     e => raise e
   }
   if config.items.is_empty() {
-    @stdio.stdout.write("No items to process. Exiting.\n")
+    @stdio.stdout.text.write("No items to process. Exiting.\n")
     return
   }
   let codex = @codex.Codex::new()
@@ -18,7 +18,7 @@ async fn main {
   // =========================================================================
   // Phase 1: Fan out - Summarize each item
   // =========================================================================
-  @stdio.stdout.write("\n=== Phase 1: Summarizing items ===\n")
+  @stdio.stdout.text.write("\n=== Phase 1: Summarizing items ===\n")
   let summaries = @app.for_all_tasks(
     config.items,
     async fn(idx, _) {
@@ -46,12 +46,12 @@ async fn main {
     },
     parallelism=config.parallelism,
   )
-  @stdio.stdout.write("Summarized \{summaries.length()} items\n")
+  @stdio.stdout.text.write("Summarized \{summaries.length()} items\n")
 
   // =========================================================================
   // Phase 2: Sequential - Single planner groups items
   // =========================================================================
-  @stdio.stdout.write("\n=== Phase 2: Planning groups ===\n")
+  @stdio.stdout.text.write("\n=== Phase 2: Planning groups ===\n")
   let plan_handle = config.plan_start(summaries)
   let groups = try {
     let thread = codex.start_thread(
@@ -74,14 +74,14 @@ async fn main {
     e => plan_handle.error(e)
   }
   if groups.is_empty() {
-    @stdio.stdout.write("No groups to process. Exiting.\n")
+    @stdio.stdout.text.write("No groups to process. Exiting.\n")
     return
   }
 
   // =========================================================================
   // Phase 3: Fan out - Process each group
   // =========================================================================
-  @stdio.stdout.write("\n=== Phase 3: Processing groups ===\n")
+  @stdio.stdout.text.write("\n=== Phase 3: Processing groups ===\n")
   let results = @app.for_all_tasks(
     groups,
     async fn(idx, group) {

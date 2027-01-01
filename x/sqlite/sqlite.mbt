@@ -15,11 +15,16 @@ pub fn Database::new(path : String) -> Database {
 /// Check if sqlite3 is available
 pub async fn ensure() -> Unit {
   try {
-    let (status, data) = @process.collect_output_merged("which", ["sqlite3"]) catch {
+    let res = @process.run(
+      "which",
+      ["sqlite3"],
+      stdout=Collect,
+      stderr=DuplicateStdout,
+    ) catch {
       e => @error.reraise(e)
     }
-    if status != 0 {
-      @error.fail(data.text())
+    if res.exit_code != 0 {
+      @error.fail(res.stdout_text())
     }
   } catch {
     e => @error.fail_with("Failed to check for sqlite3 CLI", e)
@@ -31,14 +36,16 @@ pub async fn ensure() -> Unit {
 /// Returns true if successful
 pub async fn Database::exec(self : Database, sql : String) -> Unit {
   try {
-    let (status, data) = @process.collect_output_merged("sqlite3", [
-      self.path,
-      sql,
-    ]) catch {
+    let res = @process.run(
+      "sqlite3",
+      [self.path, sql],
+      stdout=Collect,
+      stderr=DuplicateStdout,
+    ) catch {
       e => @error.reraise(e)
     }
-    if status != 0 {
-      @error.fail(data.text())
+    if res.exit_code != 0 {
+      @error.fail(res.stdout_text())
     }
   } catch {
     e => @error.fail_with("Failed to execute SQL: \{sql}", e)
@@ -50,16 +57,18 @@ pub async fn Database::exec(self : Database, sql : String) -> Unit {
 /// Useful for single-value queries
 pub async fn Database::exec_string(self : Database, sql : String) -> String {
   try {
-    let (status, data) = @process.collect_output_merged("sqlite3", [
-      self.path,
-      sql,
-    ]) catch {
+    let res = @process.run(
+      "sqlite3",
+      [self.path, sql],
+      stdout=Collect,
+      stderr=DuplicateStdout,
+    ) catch {
       e => @error.reraise(e)
     }
-    if status != 0 {
-      @error.fail(data.text())
+    if res.exit_code != 0 {
+      @error.fail(res.stdout_text())
     }
-    data.text() catch {
+    res.stdout_text() catch {
       e => @error.reraise(e)
     }
   } catch {
@@ -73,18 +82,19 @@ pub async fn Database::exec_string(self : Database, sql : String) -> String {
 pub async fn Database::query(self : Database, sql : String) -> Array[Json] {
   try {
     // Use -json mode for structured output
-    let (status, stdout, stderr) = @process.collect_output("sqlite3", [
-      "-json",
-      self.path,
-      sql,
-    ]) catch {
+    let res = @process.run(
+      "sqlite3",
+      ["-json", self.path, sql],
+      stdout=Collect,
+      stderr=Collect,
+    ) catch {
       e => @error.reraise(e)
     }
-    if status != 0 {
-      @error.fail("\{stdout.text()}\{stderr.text()}")
+    if res.exit_code != 0 {
+      @error.fail("\{res.stdout_text()}\{res.stderr_text()}")
     }
     // Parse JSON array of objects
-    let output = stdout.text() catch { e => @error.reraise(e) }
+    let output = res.stdout_text() catch { e => @error.reraise(e) }
     if output.is_blank() {
       return []
     }
@@ -117,9 +127,7 @@ pub async fn Database::exec_file(
 ) -> Unit {
   try {
     // Read SQL file and execute commands line by line
-    let content = @fs.read_file(sql_file_path).text() catch {
-      e => @error.reraise(e)
-    }
+    let content = @fs.read_text(sql_file_path) catch { e => @error.reraise(e) }
 
     // Execute all SQL at once
     self.exec(content) catch {

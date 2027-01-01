@@ -4,16 +4,16 @@
 async fn main {
   let config = @app.initialize() catch {
     @app.AppErrors::NeedHelp(message) => {
-      @stdio.stdout.write(message)
+      @stdio.stdout.text.write(message)
       return
     }
     e => raise e
   }
   if config.items.is_empty() {
-    @stdio.stdout.write("No items to process. Exiting.\n")
+    @stdio.stdout.text.write("No items to process. Exiting.\n")
     return
   }
-  @stdio.stdout.write(
+  @stdio.stdout.text.write(
     "Processing \{config.items.length()} items with parallelism \{config.parallelism}\n\n",
   )
   let codex = @codex.Codex::new()

@@ -33,8 +33,8 @@ async fn main {
       turn_options=@codex.TurnOptions::new(output_schema=schema),
     )
     println(turn.final_response)
-    println(turn.items.to_json().stringify())
-    println(turn.usage.to_json().stringify())
+    println(ToJson::to_json(turn.items).stringify())
+    println(ToJson::to_json(turn.usage).stringify())
   } catch {
     e => println(e)
   }

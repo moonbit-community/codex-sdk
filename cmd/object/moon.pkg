@@ -1,6 +1,6 @@
 import {
   "moonbit-community/codex",
-  "moonbitlang/async",
+  "moonbitlang/core/async",
 }
 
 pkgtype(kind: "executable")

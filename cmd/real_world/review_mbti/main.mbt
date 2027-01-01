@@ -2,13 +2,13 @@
 async fn main {
   let config = @app.initialize() catch {
     @app.AppErrors::NeedHelp(message) => {
-      @stdio.stdout.write(message)
+      @stdio.stdout.text.write(message)
       return
     }
     e => raise e
   }
   if config.files.is_empty() {
-    @stdio.stdout.write("No files to review. Exiting.\n")
+    @stdio.stdout.text.write("No files to review. Exiting.\n")
     return
   }
   let codex = @codex.Codex::new()
@@ -16,7 +16,7 @@ async fn main {
   // =========================================================================
   // Phase 1: Fan out - Summarize each package
   // =========================================================================
-  @stdio.stdout.write("\n=== Phase 1: Summarizing packages ===\n")
+  @stdio.stdout.text.write("\n=== Phase 1: Summarizing packages ===\n")
   let summaries = @shared.for_all_tasks(
     config.files,
     async fn(idx, _) {
@@ -44,12 +44,12 @@ async fn main {
     },
     parallelism=config.concurrency,
   )
-  @stdio.stdout.write("Summarized \{summaries.length()} packages\n")
+  @stdio.stdout.text.write("Summarized \{summaries.length()} packages\n")
 
   // =========================================================================
   // Phase 2: Sequential - Single planner groups packages
   // =========================================================================
-  @stdio.stdout.write("\n=== Phase 2: Planning review groups ===\n")
+  @stdio.stdout.text.write("\n=== Phase 2: Planning review groups ===\n")
   let plan_handle = config.plan_start(summaries)
   let groups = try {
     let thread = codex.start_thread(
@@ -72,14 +72,14 @@ async fn main {
     e => plan_handle.error(e)
   }
   if groups.is_empty() {
-    @stdio.stdout.write("No groups to review. Exiting.\n")
+    @stdio.stdout.text.write("No groups to review. Exiting.\n")
     return
   }
 
   // =========================================================================
   // Phase 3: Fan out - Review each group
   // =========================================================================
-  @stdio.stdout.write("\n=== Phase 3: Reviewing groups ===\n")
+  @stdio.stdout.text.write("\n=== Phase 3: Reviewing groups ===\n")
   let reviews = @shared.for_all_tasks(
     groups,
     async fn(idx, group) {

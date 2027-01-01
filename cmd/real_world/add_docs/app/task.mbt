@@ -65,11 +65,12 @@ async fn ensure_repo(path : String) -> Unit {
 }
 
 ///|
+#derive(Show)
 pub struct WorktreeInfo {
   tmp_path : String
   branch_name : String
   reused_branch : Bool
-} derive(Show)
+}
 
 ///|
 extern "C" fn random() -> UInt32 = "arc4random"
@@ -103,13 +104,13 @@ async fn create_worktree(repo_path : String, pkg_path : String) -> WorktreeInfo 
 
 ///|
 async fn verify_package(project_root : String, pkg_path : String) -> Unit {
-  let check_status = @process.run("moon", ["check", "-C", project_root])
-  let test_status = @process.run("moon", ["test", "-C", project_root])
+  let check_status = @process.run("moon", ["check", "-C", project_root]).exit_code
+  let test_status = @process.run("moon", ["test", "-C", project_root]).exit_code
   if check_status != 0 || test_status != 0 {
     fail("error [\{pkg_path}] - moon check or test failed after adding docs\n")
   }
-  let fmt_status = @process.run("moon", ["fmt", "-C", project_root])
-  let info_status = @process.run("moon", ["update-info", "-C", project_root])
+  let fmt_status = @process.run("moon", ["fmt", "-C", project_root]).exit_code
+  let info_status = @process.run("moon", ["update-info", "-C", project_root]).exit_code
   if fmt_status != 0 || info_status != 0 {
     fail(
       "error [\{pkg_path}] - moon format or update_info modified files after adding docs\n",

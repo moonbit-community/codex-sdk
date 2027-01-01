@@ -1,6 +1,6 @@
 import {
-  "moonbitlang/async",
-  "moonbitlang/async/stdio",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/stdio",
   "moonbit-community/codex",
   "moonbit-community/codex-example/real_world/review_mbti/app",
   "moonbit-community/codex-example/real_world/shared",

@@ -13,69 +13,70 @@
 // limitations under the License.
 
 ///|
+#derive(Debug)
 pub(all) enum AppResponseItem {
   AppResponseMessage(
     role~ : String,
     content~ : ArrayView[AppResponseContentItem],
-    phase~ : AppResponseMessagePhase?
+    phase~ : AppResponseMessagePhase?,
   )
   AppResponseReasoning(
     summary~ : ArrayView[AppResponseReasoningSummary],
     content~ : ArrayView[AppResponseReasoningContent]?,
-    encrypted_content~ : String?
+    encrypted_content~ : String?,
   )
   AppResponseLocalShellCall(
     call_id~ : String?,
     status~ : AppResponseLocalShellStatus,
-    action~ : AppResponseLocalShellAction
+    action~ : AppResponseLocalShellAction,
   )
   AppResponseFunctionCall(
     name~ : String,
     tool_namespace~ : String?,
     arguments~ : String,
-    call_id~ : String
+    call_id~ : String,
   )
   AppResponseToolSearchCall(
     call_id~ : String?,
     status~ : String?,
     execution~ : String,
-    arguments~ : Json
+    arguments~ : Json,
   )
   AppResponseFunctionCallOutput(
     call_id~ : String,
-    output~ : AppResponseFunctionCallOutputBody
+    output~ : AppResponseFunctionCallOutputBody,
   )
   AppResponseCustomToolCall(
     status~ : String?,
     call_id~ : String,
     name~ : String,
-    input~ : String
+    input~ : String,
   )
   AppResponseCustomToolCallOutput(
     call_id~ : String,
     name~ : String?,
-    output~ : AppResponseFunctionCallOutputBody
+    output~ : AppResponseFunctionCallOutputBody,
   )
   AppResponseToolSearchOutput(
     call_id~ : String?,
     status~ : String,
     execution~ : String,
-    tools~ : ArrayView[Json]
+    tools~ : ArrayView[Json],
   )
   AppResponseWebSearchCall(
     status~ : String?,
-    action~ : AppResponseWebSearchAction?
+    action~ : AppResponseWebSearchAction?,
   )
   AppResponseImageGenerationCall(
     id~ : String,
     status~ : String,
     revised_prompt~ : String?,
-    result~ : String
+    result~ : String,
   )
   AppResponseCompaction(encrypted_content~ : String)
   AppResponseContextCompaction(encrypted_content~ : String?)
   AppResponseOther
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppResponseItem with fn from_json(value, path) {
@@ -288,11 +289,12 @@ pub impl FromJson for AppResponseItem with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppResponseContentItem {
   AppResponseInputText(text~ : String)
   AppResponseInputImage(image_url~ : String, detail~ : AppResponseImageDetail?)
   AppResponseOutputText(text~ : String)
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppResponseContentItem with fn from_json(value, path) {
@@ -330,12 +332,13 @@ pub impl FromJson for AppResponseContentItem with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppResponseImageDetail {
   AppResponseImageAuto
   AppResponseImageLow
   AppResponseImageHigh
   AppResponseImageOriginal
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppResponseImageDetail with fn from_json(value, path) {
@@ -349,10 +352,11 @@ pub impl FromJson for AppResponseImageDetail with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppResponseMessagePhase {
   AppResponseCommentary
   AppResponseFinalAnswer
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppResponseMessagePhase with fn from_json(value, path) {
@@ -364,9 +368,10 @@ pub impl FromJson for AppResponseMessagePhase with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppResponseReasoningSummary {
   text : String
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppResponseReasoningSummary with fn from_json(value, path) {
@@ -377,10 +382,11 @@ pub impl FromJson for AppResponseReasoningSummary with fn from_json(value, path)
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppResponseReasoningContent {
   AppResponseReasoningText(text~ : String)
   AppResponseReasoningPlainText(text~ : String)
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppResponseReasoningContent with fn from_json(value, path) {
@@ -396,11 +402,12 @@ pub impl FromJson for AppResponseReasoningContent with fn from_json(value, path)
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppResponseLocalShellStatus {
   AppResponseLocalShellCompleted
   AppResponseLocalShellInProgress
   AppResponseLocalShellIncomplete
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppResponseLocalShellStatus with fn from_json(value, path) {
@@ -413,13 +420,14 @@ pub impl FromJson for AppResponseLocalShellStatus with fn from_json(value, path)
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppResponseLocalShellAction {
   command : ArrayView[String]
   timeout_ms : UInt64?
   working_directory : String?
   env : Map[String, String]?
   user : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppResponseLocalShellAction with fn from_json(value, path) {
@@ -451,12 +459,13 @@ pub impl FromJson for AppResponseLocalShellAction with fn from_json(value, path)
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppResponseFunctionCallOutputBody {
   AppResponseFunctionOutputText(String)
   AppResponseFunctionOutputContentItems(
-    ArrayView[AppResponseFunctionCallOutputContentItem]
+    ArrayView[AppResponseFunctionCallOutputContentItem],
   )
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppResponseFunctionCallOutputBody with fn from_json(
@@ -472,13 +481,14 @@ pub impl FromJson for AppResponseFunctionCallOutputBody with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppResponseFunctionCallOutputContentItem {
   AppResponseFunctionOutputInputText(text~ : String)
   AppResponseFunctionOutputInputImage(
     image_url~ : String,
-    detail~ : AppResponseImageDetail?
+    detail~ : AppResponseImageDetail?,
   )
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppResponseFunctionCallOutputContentItem with fn from_json(
@@ -516,12 +526,13 @@ pub impl FromJson for AppResponseFunctionCallOutputContentItem with fn from_json
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppResponseWebSearchAction {
   AppResponseWebSearchSearch(query~ : String?, queries~ : ArrayView[String]?)
   AppResponseWebSearchOpenPage(url~ : String?)
   AppResponseWebSearchFindInPage(url~ : String?, pattern~ : String?)
   AppResponseWebSearchOther
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppResponseWebSearchAction with fn from_json(value, path) {

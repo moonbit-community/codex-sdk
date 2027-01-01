@@ -199,7 +199,7 @@ pub(all) enum Validator {
 /// Some(MoonProject) if found, None otherwise
 pub async fn MoonProject::discover(path : String) -> MoonProject? {
   if @fs.exists("\{path}/moon.mod.json") {
-    let content = @fs.read_file("\{path}/moon.mod.json").text()
+    let content = @fs.read_text("\{path}/moon.mod.json")
     let schema = @json.parse(content)
     guard schema is Object({ "name": String(name), .. }) else {
       fail(
@@ -290,8 +290,8 @@ async fn run_moon_command(
   }
   full_args.push("-C")
   full_args.push(root)
-  let (exit_code, stdout, stderr) = @process.collect_output("moon", full_args)
-  let stdout = stdout.text()
-  let stderr = stderr.text()
-  { passed: exit_code == 0, stdout, stderr, exit_code, }
+  let res = @process.run("moon", full_args, stdout=Collect, stderr=Collect)
+  let stdout = res.stdout_text()
+  let stderr = res.stderr_text()
+  { passed: res.exit_code == 0, stdout, stderr, exit_code: res.exit_code, }
 }

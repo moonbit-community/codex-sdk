@@ -2,9 +2,9 @@ import {
   "moonbit-community/codex",
   "moonbit-community/codex/x/args",
   "moonbit-community/codex/x/error",
-  "moonbitlang/async",
-  "moonbitlang/async/stdio",
-  "moonbitlang/async/io",
+  "moonbitlang/core/env",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/stdio",
   "moonbitlang/x/sys",
 }
 

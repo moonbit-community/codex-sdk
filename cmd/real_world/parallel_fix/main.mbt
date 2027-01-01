@@ -4,7 +4,7 @@ async fn main {
   let command_opt = @app.parse_cli_args(@sys.get_cli_args()[1:])
   match command_opt {
     None => {
-      @stdio.stdout.write(@app.help_message())
+      @stdio.stdout.text.write(@app.help_message())
       return
     }
     Some(command) =>
@@ -16,7 +16,7 @@ async fn main {
         )
         match run_context_opt {
           None => {
-            @stdio.stdout.write(@app.run_help_message())
+            @stdio.stdout.text.write(@app.run_help_message())
             return
           }
           Some(run_context) => {
@@ -38,34 +38,42 @@ async fn main {
                 "\nTotal: \{run_context.incomplete_repos.length()}\n"
               output = output +
                 "Use the same command without --dry-run to execute.\n"
-              @stdio.stdout.write(output)
+              @stdio.stdout.text.write(output)
               return
             }
-            @stdio.stdout.write("=".repeat(60))
-            @stdio.stdout.write("\nSTARTING PARALLEL REPOSITORY PROCESSING\n")
-            @stdio.stdout.write("=".repeat(60))
-            @stdio.stdout.write("\n\n")
-            @stdio.stdout.write("Configuration:\n")
-            @stdio.stdout.write("  Work directory: \{run_context.work_dir}\n")
-            @stdio.stdout.write("  Parallelism: \{run_context.parallelism}\n")
-            @stdio.stdout.write(
+            @stdio.stdout.text.write("=".repeat(60))
+            @stdio.stdout.text.write(
+              "\nSTARTING PARALLEL REPOSITORY PROCESSING\n",
+            )
+            @stdio.stdout.text.write("=".repeat(60))
+            @stdio.stdout.text.write("\n\n")
+            @stdio.stdout.text.write("Configuration:\n")
+            @stdio.stdout.text.write(
+              "  Work directory: \{run_context.work_dir}\n",
+            )
+            @stdio.stdout.text.write(
+              "  Parallelism: \{run_context.parallelism}\n",
+            )
+            @stdio.stdout.text.write(
               "  Branch prefix: \{run_context.branch_prefix}\n",
             )
-            @stdio.stdout.write("\n")
+            @stdio.stdout.text.write("\n")
             if run_context.total == 0 {
-              @stdio.stdout.write(
+              @stdio.stdout.text.write(
                 "No repositories in database. Add some with:\n  moon run real_world/parallel_fix -- add <repos-file> --task \"description\"\n",
               )
               return
             }
-            @stdio.stdout.write("Total repositories: \{run_context.total}\n")
+            @stdio.stdout.text.write(
+              "Total repositories: \{run_context.total}\n",
+            )
             if run_context.incomplete_repos.is_empty() {
-              @stdio.stdout.write(
+              @stdio.stdout.text.write(
                 "\nNo incomplete repositories to process. All done!\n",
               )
               return
             }
-            @stdio.stdout.write(
+            @stdio.stdout.text.write(
               "\nProcessing \{run_context.incomplete_repos.length()} incomplete repositories...\n\n",
             )
             let run_task = async fn(clone_path : String, prompt : String) {
@@ -102,7 +110,7 @@ async fn main {
                     config, repo, run_task, generate_commit_message, generate_pr_metadata,
                   ) catch {
                     e =>
-                      @stdio.stderr.write(
+                      @stdio.stderr.text.write(
                         "error [\{repo.url}] - Unexpected error: \{e}\n",
                       )
                   }
@@ -110,15 +118,15 @@ async fn main {
                 })
               }
             })
-            @stdio.stdout.write("\n")
-            @stdio.stdout.write("=".repeat(60))
-            @stdio.stdout.write("\nFINAL SUMMARY\n")
-            @stdio.stdout.write("=".repeat(60))
-            @stdio.stdout.write("\n")
-            @stdio.stdout.write("  Processed: \{processed}\n")
-            @stdio.stdout.write("  Successful: \{successful}\n")
-            @stdio.stdout.write("\n")
-            @stdio.stdout.write(
+            @stdio.stdout.text.write("\n")
+            @stdio.stdout.text.write("=".repeat(60))
+            @stdio.stdout.text.write("\nFINAL SUMMARY\n")
+            @stdio.stdout.text.write("=".repeat(60))
+            @stdio.stdout.text.write("\n")
+            @stdio.stdout.text.write("  Processed: \{processed}\n")
+            @stdio.stdout.text.write("  Successful: \{successful}\n")
+            @stdio.stdout.text.write("\n")
+            @stdio.stdout.text.write(
               "Run 'moon run real_world/parallel_fix -- status --verbose' for detailed status\n",
             )
           }
@@ -142,7 +150,7 @@ async fn run_task_with_codex(
     ),
   )
   let _ = thread.run(prompt)
-  @stdio.stdout.write("info AI task completed\n")
+  @stdio.stdout.text.write("info AI task completed\n")
   thread.id()
 }
 
@@ -170,7 +178,9 @@ async fn generate_commit_message_with_codex(
     }
   } catch {
     e => {
-      @stdio.stderr.write("warning Failed to generate commit message: \{e}\n")
+      @stdio.stderr.text.write(
+        "warning Failed to generate commit message: \{e}\n",
+      )
       "AI work on: \{repo.task}"
     }
   }
@@ -191,20 +201,22 @@ async fn generate_pr_metadata_with_codex(
   let prompt = @app.pr_metadata_prompt(repo, diff_summary)
   let result = thread.run(prompt) catch {
     e => {
-      @stdio.stderr.write("warning Failed to generate PR metadata: \{e}\n")
+      @stdio.stderr.text.write("warning Failed to generate PR metadata: \{e}\n")
       return (@app.fallback_pr_title(), @app.fallback_pr_body(repo.task))
     }
   }
   let parsed = @app.parse_pr_metadata(result.final_response) catch {
     e => {
-      @stdio.stderr.write("warning Failed to parse PR metadata JSON: \{e}\n")
+      @stdio.stderr.text.write(
+        "warning Failed to parse PR metadata JSON: \{e}\n",
+      )
       return (@app.fallback_pr_title(), @app.fallback_pr_body(repo.task))
     }
   }
   match parsed {
     Some((title, body)) => (title, body)
     None => {
-      @stdio.stderr.write(
+      @stdio.stderr.text.write(
         "warning PR metadata response missing title/body fields\n",
       )
       (@app.fallback_pr_title(), @app.fallback_pr_body(repo.task))

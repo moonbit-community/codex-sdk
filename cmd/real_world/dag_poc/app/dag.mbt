@@ -81,7 +81,7 @@ pub async fn run_dag(
   while !ready.is_empty() {
     wave = wave + 1
     let ready_list = ready.join(", ")
-    @stdio.stdout.write("Wave \{wave} ready: \{ready_list}\n")
+    @stdio.stdout.text.write("Wave \{wave} ready: \{ready_list}\n")
     let wave_results : Array[(String, String)] = []
     @async.with_task_group(fn(task_group) {
       let semaphore = @semaphore.Semaphore::new(concurrency)
@@ -90,15 +90,15 @@ pub async fn run_dag(
         task_group.spawn_bg(allow_failure=true, fn() {
           semaphore.acquire()
           defer semaphore.release()
-          @stdio.stdout.write("info [\{node_id}] start - \{node.title}\n")
+          @stdio.stdout.text.write("info [\{node_id}] start - \{node.title}\n")
           let output = run_node(node, results, codex, options) catch {
             e => {
-              @stdio.stderr.write("error [\{node_id}] failed: \{e}\n")
+              @stdio.stderr.text.write("error [\{node_id}] failed: \{e}\n")
               "ERROR: \{e}"
             }
           }
           wave_results.push((node_id, output))
-          @stdio.stdout.write("info [\{node_id}] done\n")
+          @stdio.stdout.text.write("info [\{node_id}] done\n")
         })
       }
     })
