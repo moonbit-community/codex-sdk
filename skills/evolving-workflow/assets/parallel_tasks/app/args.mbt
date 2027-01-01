@@ -2,12 +2,13 @@
 /// CLI arguments parsing and help message.
 
 ///|
+#derive(Default)
 priv struct Arguments {
   mut path : String
   mut parallelism : Int32
   mut verbose : Bool
   mut output : String
-} derive(Default)
+}
 
 ///|
 fn help_message() -> String {
@@ -48,7 +49,7 @@ fn parse_cli_args(cli_args : ArrayView[String]) -> Arguments? raise {
   if args.flags.get("help") is Some(true) {
     return None
   }
-  let arguments = Arguments::default()
+  let arguments : Arguments = Default::default()
   let parallelism = args.options.get("parallelism").unwrap_or("4")
   arguments.parallelism = @string.parse_int(parallelism) catch {
     e => @error.fail_with("Invalid parallelism value", e)

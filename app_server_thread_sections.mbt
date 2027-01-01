@@ -13,10 +13,11 @@
 // limitations under the License.
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadSectionAppearance {
   icon : String?
   color : String?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadSectionAppearance with fn to_json(appearance) {
@@ -42,11 +43,12 @@ pub impl FromJson for AppThreadSectionAppearance with fn from_json(value, path) 
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadSection {
   id : String
   name : String
   appearance : AppThreadSectionAppearance?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadSection with fn from_json(value, path) {
@@ -71,10 +73,11 @@ pub impl FromJson for AppThreadSection with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppThreadSectionAppearanceUpdate {
   AppClearThreadSectionAppearance
   AppSetThreadSectionAppearance(AppThreadSectionAppearance)
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadSectionAppearanceUpdate with fn to_json(update) {
@@ -85,10 +88,11 @@ pub impl ToJson for AppThreadSectionAppearanceUpdate with fn to_json(update) {
 }
 
 ///|
+#derive(Debug, Default)
 pub(all) struct AppThreadSectionListParams {
   cursor : String?
   limit : UInt32?
-} derive(Debug, Default)
+}
 
 ///|
 pub fn AppThreadSectionListParams::new(
@@ -109,10 +113,11 @@ pub impl ToJson for AppThreadSectionListParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppThreadSectionListResponse {
   data : ArrayView[AppThreadSection]
   next_cursor : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadSectionListResponse with fn from_json(
@@ -129,10 +134,11 @@ pub impl FromJson for AppThreadSectionListResponse with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadSectionCreateParams {
   name : String
   appearance : AppThreadSectionAppearanceUpdate?
-} derive(Debug)
+}
 
 ///|
 pub fn AppThreadSectionCreateParams::new(
@@ -152,11 +158,12 @@ pub impl ToJson for AppThreadSectionCreateParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadSectionUpdateParams {
   section_id : String
   name : String
   appearance : AppThreadSectionAppearanceUpdate?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadSectionUpdateParams with fn to_json(params) {
@@ -171,9 +178,10 @@ pub impl ToJson for AppThreadSectionUpdateParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadSectionResponse {
   section : AppThreadSection
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadSectionResponse with fn from_json(value, path) {
@@ -184,9 +192,10 @@ pub impl FromJson for AppThreadSectionResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadSectionDeleteParams {
   section_id : String
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadSectionDeleteParams with fn to_json(params) {
@@ -194,11 +203,12 @@ pub impl ToJson for AppThreadSectionDeleteParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadSectionMoveParams {
   thread_id : String
   section_id : AppNullableString
   before_thread_id : AppNullableString?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadSectionMoveParams with fn to_json(params) {

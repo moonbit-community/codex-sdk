@@ -2,9 +2,10 @@
 /// Job configuration and all phase handles.
 
 ///|
+#derive(Show)
 pub suberror AppErrors {
   NeedHelp(String)
-} derive(Show)
+}
 
 ///|
 /// Job holds the configuration for the entire workflow.
@@ -52,7 +53,9 @@ pub async fn Job::summarize_start(config : Job, idx : Int32) -> SummarizeHandle 
   let item = config.items[idx]
   if config.verbose {
     let total = config.items.length()
-    @stdio.stdout.write("info [\{idx + 1}/\{total}] - Summarizing \{item}\n")
+    @stdio.stdout.text.write(
+      "info [\{idx + 1}/\{total}] - Summarizing \{item}\n",
+    )
   }
   // Cache content at setup
   let content = read_item_content(config.project_root, item)
@@ -89,9 +92,10 @@ pub fn SummarizeHandle::prompt(self : SummarizeHandle) -> String {
 }
 
 ///|
+#derive(Show)
 pub suberror SummarizeError {
   EmptyResponse
-} derive(Show)
+}
 
 ///|
 pub fn SummarizeHandle::validate(
@@ -119,7 +123,7 @@ pub async fn SummarizeHandle::error(
   self : SummarizeHandle,
   e : Error,
 ) -> ItemSummary {
-  @stdio.stderr.write("error [\{self.item}] - Summarize failed: \{e}\n")
+  @stdio.stderr.text.write("error [\{self.item}] - Summarize failed: \{e}\n")
   ItemSummary::{
     item: self.item,
     content: self.content,
@@ -150,9 +154,11 @@ pub async fn Job::plan_start(
   })
   let skipped = summaries.length() - valid_summaries.length()
   if skipped > 0 {
-    @stdio.stdout.write("Skipping \{skipped} items that failed to summarize\n")
+    @stdio.stdout.text.write(
+      "Skipping \{skipped} items that failed to summarize\n",
+    )
   }
-  @stdio.stdout.write(
+  @stdio.stdout.text.write(
     "Planning: grouping \{valid_summaries.length()} items...\n",
   )
   PlanHandle::{
@@ -213,10 +219,11 @@ pub fn PlanHandle::prompt(self : PlanHandle) -> String {
 }
 
 ///|
+#derive(Show)
 pub suberror PlanError {
   InvalidJson(String)
   MissingItems(Array[String])
-} derive(Show)
+}
 
 ///|
 pub fn PlanHandle::validate(
@@ -264,9 +271,11 @@ pub async fn PlanHandle::finish(
   _self : PlanHandle,
   groups : Array[ItemGroup],
 ) -> Array[ItemGroup] {
-  @stdio.stdout.write("Planning complete: \{groups.length()} groups created\n")
+  @stdio.stdout.text.write(
+    "Planning complete: \{groups.length()} groups created\n",
+  )
   for g in groups {
-    @stdio.stdout.write("  - \{g.name}: \{g.items.length()} items\n")
+    @stdio.stdout.text.write("  - \{g.name}: \{g.items.length()} items\n")
   }
   groups
 }
@@ -276,7 +285,7 @@ pub async fn PlanHandle::error(
   _self : PlanHandle,
   e : Error,
 ) -> Array[ItemGroup] {
-  @stdio.stderr.write("error - Planning failed: \{e}\n")
+  @stdio.stderr.text.write("error - Planning failed: \{e}\n")
   []
 }
 
@@ -300,7 +309,9 @@ pub async fn Job::process_start(
   idx : Int32,
   group : ItemGroup,
 ) -> ProcessHandle {
-  @stdio.stdout.write("info [\{idx + 1}] - Processing group: \{group.name}\n")
+  @stdio.stdout.text.write(
+    "info [\{idx + 1}] - Processing group: \{group.name}\n",
+  )
   // Pre-load content of all items in the group
   let mut content_sections = ""
   for item in group.items {
@@ -356,9 +367,10 @@ pub fn ProcessHandle::prompt(self : ProcessHandle) -> String {
 }
 
 ///|
+#derive(Show)
 pub suberror ProcessError {
   EmptyResponse
-} derive(Show)
+}
 
 ///|
 pub fn ProcessHandle::validate(
@@ -388,7 +400,7 @@ pub async fn ProcessHandle::finish(
   // === CUSTOMIZE: Save results to file ===
   save_group_result(group_result, self.config.output_dir) catch {
     e =>
-      @stdio.stderr.write(
+      @stdio.stderr.text.write(
         "warning: Failed to save result for \{self.group.name}: \{e}\n",
       )
   }
@@ -400,7 +412,9 @@ pub async fn ProcessHandle::error(
   self : ProcessHandle,
   e : Error,
 ) -> GroupResult {
-  @stdio.stderr.write("error [\{self.group.name}] - Processing failed: \{e}\n")
+  @stdio.stderr.text.write(
+    "error [\{self.group.name}] - Processing failed: \{e}\n",
+  )
   GroupResult::{
     group_name: self.group.name,
     items: self.group.items,
@@ -420,7 +434,7 @@ pub async fn Job::summarize_results(
   results : Array[GroupResult],
 ) -> Unit {
   if results.is_empty() {
-    @stdio.stdout.write("No results.\n")
+    @stdio.stdout.text.write("No results.\n")
     return
   }
   let successful = results.filter(fn(r) { r.success }).length()
@@ -435,11 +449,11 @@ pub async fn Job::summarize_results(
     $|Failed: \{failed.length()}
     $|Output Directory: \{config.output_dir}
     $|
-  @stdio.stdout.write(summary)
+  @stdio.stdout.text.write(summary)
   if not(failed.is_empty()) {
-    @stdio.stdout.write("\nFailed groups:\n")
+    @stdio.stdout.text.write("\nFailed groups:\n")
     for f in failed {
-      @stdio.stdout.write("  - \{f.group_name}: \{f.error}\n")
+      @stdio.stdout.text.write("  - \{f.group_name}: \{f.error}\n")
     }
   }
 }
@@ -537,7 +551,7 @@ async fn save_group_result(result : GroupResult, output_dir : String) -> Unit {
     $|
     $|\{result.result}
     $|
-  @fs.write_file(output_path, @encoding/utf8.encode(content), permission=0o700) catch {
+  @fs.write_text(output_path, content, permission=0o700) catch {
     e => @error.reraise(e)
   }
 }
@@ -613,7 +627,7 @@ async fn read_item_content(project_root : String, item : String) -> String {
   for entry in entries {
     if entry.has_suffix(".mbt") {
       let file_path = "\{path}/\{entry}"
-      return @fs.read_file(file_path).text() catch { _ => "" }
+      return @fs.read_text(file_path) catch { _ => "" }
     }
   }
   ""

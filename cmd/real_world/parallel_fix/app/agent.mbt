@@ -61,15 +61,17 @@ pub fn task_prompt(repo : RepositoryRecord, pr_comments : String?) -> String {
 ///|
 /// Read the git diff for commit message generation.
 pub async fn read_git_diff(clone_path : String) -> String {
-  let (status, output) = @process.collect_output_merged(
+  let res = @process.run(
     "git",
     ["diff", "--no-color"],
+    stdout=Collect,
+    stderr=DuplicateStdout,
     cwd=clone_path,
   )
-  if status != 0 {
+  if res.exit_code != 0 {
     @error.fail("git diff failed for commit message")
   }
-  output.text()
+  res.stdout_text()
 }
 
 ///|
@@ -138,17 +140,19 @@ pub async fn read_diff_summary(
   default_branch : String,
   branch_name : String,
 ) -> String? {
-  let (status, stdout, _stderr) = @process.collect_output(
+  let res = @process.run(
     "git",
     ["diff", "--stat", "\{default_branch}..\{branch_name}"],
+    stdout=Collect,
+    stderr=Discard,
     cwd=clone_path,
   ) catch {
     _ => return None
   }
-  if status != 0 {
+  if res.exit_code != 0 {
     return None
   }
-  Some(stdout.text())
+  Some(res.stdout_text())
 }
 
 ///|

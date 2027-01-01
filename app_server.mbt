@@ -13,6 +13,7 @@
 // limitations under the License.
 
 ///|
+#derive(Default)
 pub struct AppServerOptions {
   /// Override the path to the codex executable used for `codex app-server`.
   executable_path_override : String?
@@ -20,7 +21,7 @@ pub struct AppServerOptions {
   client_info : AppClientInfo?
   /// Optional client capabilities sent in the app-server `initialize` request.
   capabilities : AppInitializeCapabilities?
-} derive(Default)
+}
 
 ///|
 pub fn AppServerOptions::new(
@@ -61,6 +62,7 @@ pub async fn[R] Codex::with_app_server(
   request_handler? : async (AppServerRequest) -> AppServerResponse,
   body : async (CodexAppConnection) -> R,
 ) -> R {
+  let mut result : R? = None
   @async.with_task_group(tg => {
     let connection = self.spawn_app_server(tg, options~)
     defer connection.close()
@@ -69,14 +71,18 @@ pub async fn[R] Codex::with_app_server(
     if request_handler is Some(handler) {
       tg.spawn_bg(() => connection.serve_requests(handler))
     }
-    body(connection)
+    result = Some(body(connection))
   })
+  match result {
+    Some(value) => value
+    None => @error.fail("app-server callback did not produce a result")
+  }
 }
 
 ///|
-fn[G] Codex::spawn_app_server(
+async fn Codex::spawn_app_server(
   self : Codex,
-  taskgroup : @async.TaskGroup[G],
+  taskgroup : @async.TaskGroup,
   options~ : AppServerOptions = AppServerOptions::default(),
 ) -> CodexAppConnection raise Error {
   let executable_path = match options.executable_path_override {
@@ -90,12 +96,6 @@ fn[G] Codex::spawn_app_server(
   let requests : @async.Queue[AppServerRequest] = @async.Queue::Queue(
     kind=Unbounded,
   )
-  let stdin = @process.write_to_process() catch {
-    e => @error.fail("failed to open app-server stdin: \{e}")
-  }
-  let stdout = @process.read_from_process() catch {
-    e => @error.fail("failed to open app-server stdout: \{e}")
-  }
   let extra_env = self.options.env.unwrap_or({})
   if self.options.base_url is Some(base_url) {
     extra_env.set("OPENAI_BASE_URL", base_url)
@@ -103,6 +103,23 @@ fn[G] Codex::spawn_app_server(
   if self.options.api_key is Some(api_key) {
     extra_env.set("CODEX_API_KEY", api_key)
   }
+  let proc = @process.spawn(
+    taskgroup,
+    executable_path,
+    ["app-server", "--listen", "stdio://"],
+    stdin=FeedFromParent,
+    stdout=Collect,
+    stderr=Collect,
+    inherit_env=self.options.env is None,
+    extra_env~,
+  ) catch {
+    e => @error.fail("failed to spawn app-server: \{e}")
+  }
+  taskgroup.add_defer(() => {
+    proc.stdin.close()
+    proc.stdout.close()
+    proc.stderr.close()
+  })
   let connection : CodexAppConnection = {
     outgoing,
     events,
@@ -111,35 +128,32 @@ fn[G] Codex::spawn_app_server(
     next_request_id: 1,
     events_closed: false,
   }
+  let stderr_task = taskgroup.spawn(() => {
+    defer proc.stderr.close()
+    proc.stderr.text.read_all()
+  })
   taskgroup.spawn_bg(() => {
-    let (exit_code, stderr) = @process.collect_stderr(
-      executable_path,
-      ["app-server", "--listen", "stdio://"],
-      stdin=stdin.0,
-      stdout=stdout.1,
-      inherit_env=self.options.env is None,
-      extra_env~,
-    )
+    let exit_code = proc.wait()
+    let stderr = stderr_task.wait()
     if exit_code != 0 {
-      @error.fail("Codex app server failed: \{stderr.text()}")
+      @error.fail("Codex app server failed: \{stderr}")
     }
   })
   taskgroup.spawn_bg(() => {
-    defer stdin.1.close()
+    defer proc.stdin.close()
     try {
       while true {
         let message = outgoing.get()
-        stdin.1.write("\{message.stringify()}\n")
+        proc.stdin.text.write("\{message.stringify()}\n")
       }
     } catch {
       _ => ()
     }
   })
   taskgroup.spawn_bg(() => {
-    let reader = stdout.0
-    defer reader.close()
+    defer proc.stdout.close()
     try {
-      while reader.read_until("\n") is Some(text) {
+      while proc.stdout.text.read_until("\n") is Some(text) {
         let message : AppServerMessage = @json.from_json(@json.parse(text))
         connection.route_server_message(message)
       }
@@ -487,11 +501,12 @@ pub async fn CodexAppConnection::model_provider_capabilities_read(
 }
 
 ///|
+#derive(Debug)
 pub struct AppThreadListResponse {
   data : ArrayView[AppThread]
   next_cursor : String?
   backwards_cursor : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadListResponse with fn from_json(value, path) {
@@ -515,6 +530,7 @@ pub impl FromJson for AppThreadListResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppThreadStartResponse {
   thread : AppThread
   model : String
@@ -526,7 +542,7 @@ pub struct AppThreadStartResponse {
   approvals_reviewer : AppApprovalsReviewer
   sandbox : AppSandboxPolicy
   reasoning_effort : AppReasoningEffort?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadStartResponse with fn from_json(value, path) {
@@ -534,6 +550,7 @@ pub impl FromJson for AppThreadStartResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppThreadResumeResponse {
   thread : AppThread
   model : String
@@ -545,7 +562,7 @@ pub struct AppThreadResumeResponse {
   approvals_reviewer : AppApprovalsReviewer
   sandbox : AppSandboxPolicy
   reasoning_effort : AppReasoningEffort?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadResumeResponse with fn from_json(value, path) {
@@ -622,9 +639,10 @@ fn app_thread_session_response(
 }
 
 ///|
+#derive(Debug)
 pub struct AppThreadReadResponse {
   thread : AppThread
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadReadResponse with fn from_json(value, path) {
@@ -635,9 +653,10 @@ pub impl FromJson for AppThreadReadResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppTurnStartResponse {
   turn : AppTurn
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppTurnStartResponse with fn from_json(value, path) {
@@ -648,9 +667,10 @@ pub impl FromJson for AppTurnStartResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppThreadIdParams {
   thread_id : String
-} derive(Debug)
+}
 
 ///|
 pub fn AppThreadIdParams::new(thread_id : String) -> AppThreadIdParams {
@@ -663,10 +683,11 @@ pub impl ToJson for AppThreadIdParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppThreadSetNameParams {
   thread_id : String
   name : String
-} derive(Debug)
+}
 
 ///|
 pub fn AppThreadSetNameParams::new(
@@ -682,6 +703,7 @@ pub impl ToJson for AppThreadSetNameParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppThreadResumeParams {
   thread_id : String
   model : String?
@@ -695,7 +717,7 @@ pub struct AppThreadResumeParams {
   base_instructions : String?
   developer_instructions : String?
   personality : AppPersonality?
-} derive(Debug)
+}
 
 ///|
 pub fn AppThreadResumeParams::new(
@@ -766,10 +788,11 @@ pub impl ToJson for AppThreadResumeParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppThreadLoadedListParams {
   cursor : String?
   limit : UInt32?
-} derive(Debug)
+}
 
 ///|
 pub fn AppThreadLoadedListParams::new(
@@ -792,10 +815,11 @@ pub impl ToJson for AppThreadLoadedListParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppThreadLoadedListResponse {
   data : ArrayView[String]
   next_cursor : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadLoadedListResponse with fn from_json(value, path) {
@@ -809,9 +833,10 @@ pub impl FromJson for AppThreadLoadedListResponse with fn from_json(value, path)
 }
 
 ///|
+#derive(Debug)
 pub struct AppThreadUnsubscribeResponse {
   status : AppThreadUnsubscribeStatus
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadUnsubscribeResponse with fn from_json(
@@ -825,11 +850,12 @@ pub impl FromJson for AppThreadUnsubscribeResponse with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppThreadUnsubscribeStatus {
   AppThreadNotLoaded
   AppThreadNotSubscribed
   AppThreadUnsubscribed
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadUnsubscribeStatus with fn from_json(value, path) {
@@ -842,12 +868,13 @@ pub impl FromJson for AppThreadUnsubscribeStatus with fn from_json(value, path) 
 }
 
 ///|
+#derive(Debug)
 pub struct AppTurnSteerParams {
   thread_id : String
   client_user_message_id : String?
   input : Array[AppUserInput]
   expected_turn_id : String
-} derive(Debug)
+}
 
 ///|
 pub fn AppTurnSteerParams::new(
@@ -871,9 +898,10 @@ pub impl ToJson for AppTurnSteerParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppTurnSteerResponse {
   turn_id : String
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppTurnSteerResponse with fn from_json(value, path) {
@@ -884,10 +912,11 @@ pub impl FromJson for AppTurnSteerResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppSkillsListParams {
   cwds : Array[String]?
   force_reload : Bool?
-} derive(Debug)
+}
 
 ///|
 pub fn AppSkillsListParams::new(
@@ -908,6 +937,7 @@ pub impl ToJson for AppSkillsListParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppSkillMetadata {
   name : String
   description : String
@@ -917,7 +947,7 @@ pub struct AppSkillMetadata {
   path : String
   scope : AppSkillScope
   enabled : Bool
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppSkillMetadata with fn from_json(value, path) {
@@ -959,12 +989,13 @@ pub impl FromJson for AppSkillMetadata with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppSkillScope {
   AppSkillScopeUser
   AppSkillScopeRepo
   AppSkillScopeSystem
   AppSkillScopeAdmin
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppSkillScope with fn from_json(value, path) {
@@ -978,9 +1009,10 @@ pub impl FromJson for AppSkillScope with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppSkillDependencies {
   tools : ArrayView[AppSkillToolDependency]
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppSkillDependencies with fn from_json(value, path) {
@@ -991,6 +1023,7 @@ pub impl FromJson for AppSkillDependencies with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppSkillToolDependency {
   dep_type : String
   value : String
@@ -998,7 +1031,7 @@ pub struct AppSkillToolDependency {
   transport : String?
   command : String?
   url : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppSkillToolDependency with fn from_json(value, path) {
@@ -1025,10 +1058,11 @@ pub impl FromJson for AppSkillToolDependency with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppSkillErrorInfo {
   path : String
   message : String
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppSkillErrorInfo with fn from_json(value, path) {
@@ -1039,11 +1073,12 @@ pub impl FromJson for AppSkillErrorInfo with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppSkillsListEntry {
   cwd : String
   skills : ArrayView[AppSkillMetadata]
   errors : ArrayView[AppSkillErrorInfo]
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppSkillsListEntry with fn from_json(value, path) {
@@ -1058,9 +1093,10 @@ pub impl FromJson for AppSkillsListEntry with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppSkillsListResponse {
   data : ArrayView[AppSkillsListEntry]
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppSkillsListResponse with fn from_json(value, path) {
@@ -1071,12 +1107,13 @@ pub impl FromJson for AppSkillsListResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppListParams {
   cursor : String?
   limit : UInt32?
   thread_id : String?
   force_refetch : Bool?
-} derive(Debug)
+}
 
 ///|
 pub fn AppListParams::new(
@@ -1105,10 +1142,11 @@ pub impl ToJson for AppListParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppListResponse {
   data : ArrayView[AppInfo]
   next_cursor : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppListResponse with fn from_json(value, path) {
@@ -1122,6 +1160,7 @@ pub impl FromJson for AppListResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppInfo {
   id : String
   name : String
@@ -1130,7 +1169,7 @@ pub struct AppInfo {
   is_enabled : Bool
   plugin_display_names : ArrayView[String]
   priv raw : Json
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppInfo with fn from_json(value, path) {
@@ -1172,10 +1211,11 @@ pub impl FromJson for AppInfo with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppConfigReadParams {
   include_layers : Bool
   cwd : String?
-} derive(Debug)
+}
 
 ///|
 pub fn AppConfigReadParams::new(
@@ -1195,6 +1235,7 @@ pub impl ToJson for AppConfigReadParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppConfigSnapshot {
   model : String?
   review_model : String?
@@ -1222,7 +1263,7 @@ pub struct AppConfigSnapshot {
   apps : AppAppsConfig?
   additional : Map[String, Json]
   priv raw : Json
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppConfigSnapshot with fn from_json(value, path) {
@@ -1383,12 +1424,13 @@ pub impl ToJson for AppConfigSnapshot with fn to_json(snapshot) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppSandboxWorkspaceWrite {
   writable_roots : ArrayView[String]
   network_access : Bool
   exclude_tmpdir_env_var : Bool
   exclude_slash_tmp : Bool
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppSandboxWorkspaceWrite with fn from_json(value, path) {
@@ -1420,10 +1462,11 @@ pub impl FromJson for AppSandboxWorkspaceWrite with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppForcedLoginMethod {
   AppForcedLoginChatGPT
   AppForcedLoginApi
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppForcedLoginMethod with fn from_json(value, path) {
@@ -1435,11 +1478,12 @@ pub impl FromJson for AppForcedLoginMethod with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppModelVerbosity {
   AppVerbosityLow
   AppVerbosityMedium
   AppVerbosityHigh
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppModelVerbosity with fn from_json(value, path) {
@@ -1452,10 +1496,11 @@ pub impl FromJson for AppModelVerbosity with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppConfigToolsV2 {
   web_search : AppWebSearchToolConfig?
   view_image : Bool?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppConfigToolsV2 with fn from_json(value, path) {
@@ -1473,11 +1518,12 @@ pub impl FromJson for AppConfigToolsV2 with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppWebSearchContextSize {
   AppWebSearchContextLow
   AppWebSearchContextMedium
   AppWebSearchContextHigh
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppWebSearchContextSize with fn from_json(value, path) {
@@ -1490,12 +1536,13 @@ pub impl FromJson for AppWebSearchContextSize with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppWebSearchLocation {
   country : String?
   region : String?
   city : String?
   timezone : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppWebSearchLocation with fn from_json(value, path) {
@@ -1518,11 +1565,12 @@ pub impl FromJson for AppWebSearchLocation with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppWebSearchToolConfig {
   context_size : AppWebSearchContextSize?
   allowed_domains : ArrayView[String]?
   location : AppWebSearchLocation?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppWebSearchToolConfig with fn from_json(value, path) {
@@ -1554,6 +1602,7 @@ pub impl FromJson for AppWebSearchToolConfig with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppProfileV2 {
   model : String?
   model_provider : String?
@@ -1568,7 +1617,7 @@ pub struct AppProfileV2 {
   chatgpt_base_url : String?
   additional : Map[String, Json]
   priv raw : Json
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppProfileV2 with fn from_json(value, path) {
@@ -1656,11 +1705,12 @@ pub impl FromJson for AppProfileV2 with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppAnalyticsConfig {
   enabled : Bool?
   additional : Map[String, Json]
   priv raw : Json
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppAnalyticsConfig with fn from_json(value, path) {
@@ -1680,11 +1730,12 @@ pub impl FromJson for AppAnalyticsConfig with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppToolApproval {
   AppToolApprovalAuto
   AppToolApprovalPrompt
   AppToolApprovalApprove
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppToolApproval with fn from_json(value, path) {
@@ -1697,10 +1748,11 @@ pub impl FromJson for AppToolApproval with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppToolConfig {
   enabled : Bool?
   approval_mode : AppToolApproval?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppToolConfig with fn from_json(value, path) {
@@ -1718,9 +1770,10 @@ pub impl FromJson for AppToolConfig with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppToolsConfig {
   tools : Map[String, AppToolConfig]
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppToolsConfig with fn from_json(value, path) {
@@ -1731,6 +1784,7 @@ pub impl FromJson for AppToolsConfig with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppConnectorConfig {
   enabled : Bool
   destructive_enabled : Bool?
@@ -1738,7 +1792,7 @@ pub struct AppConnectorConfig {
   default_tools_approval_mode : AppToolApproval?
   default_tools_enabled : Bool?
   tools : AppToolsConfig?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppConnectorConfig with fn from_json(value, path) {
@@ -1786,11 +1840,12 @@ pub impl FromJson for AppConnectorConfig with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppAppsDefaultConfig {
   enabled : Bool
   destructive_enabled : Bool
   open_world_enabled : Bool
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppAppsDefaultConfig with fn from_json(value, path) {
@@ -1817,10 +1872,11 @@ pub impl FromJson for AppAppsDefaultConfig with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppAppsConfig {
   default_config : AppAppsDefaultConfig?
   apps : Map[String, AppConnectorConfig]
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppAppsConfig with fn from_json(value, path) {
@@ -1846,12 +1902,13 @@ pub impl FromJson for AppAppsConfig with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppConfigLayer {
   name : AppConfigLayerSource
   version : String
   config : Json
   disabled_reason : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppConfigLayer with fn from_json(value, path) {
@@ -1926,11 +1983,12 @@ fn app_profile_known_key(key : String) -> Bool {
 }
 
 ///|
+#derive(Debug)
 pub struct AppConfigReadResponse {
   config : AppConfigSnapshot
   origins : Map[String, AppConfigLayerMetadata]
   layers : ArrayView[AppConfigLayer]?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppConfigReadResponse with fn from_json(value, path) {
@@ -1949,11 +2007,12 @@ pub impl FromJson for AppConfigReadResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppModelProviderCapabilitiesReadResponse {
   namespace_tools : Bool
   image_generation : Bool
   web_search : Bool
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppModelProviderCapabilitiesReadResponse with fn from_json(
@@ -1983,6 +2042,7 @@ pub impl FromJson for AppModelProviderCapabilitiesReadResponse with fn from_json
 
 ///|
 /// Parameters for the app-server `thread/list` request.
+#derive(Debug)
 pub struct AppThreadListParams {
   cursor : String?
   limit : UInt32?
@@ -1994,7 +2054,7 @@ pub struct AppThreadListParams {
   cwd : AppThreadListCwd?
   use_state_db_only : Bool?
   search_term : String?
-} derive(Debug)
+}
 
 ///|
 pub fn AppThreadListParams::new(
@@ -2058,10 +2118,11 @@ pub impl ToJson for AppThreadListParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppThreadListCwd {
   OneCwd(String)
   ManyCwds(Array[String])
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadListCwd with fn to_json(cwd) {
@@ -2072,10 +2133,11 @@ pub impl ToJson for AppThreadListCwd with fn to_json(cwd) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppThreadSortKey {
   ThreadCreatedAt
   ThreadUpdatedAt
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadSortKey with fn to_json(key) {
@@ -2086,10 +2148,11 @@ pub impl ToJson for AppThreadSortKey with fn to_json(key) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppSortDirection {
   SortAsc
   SortDesc
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppSortDirection with fn to_json(direction) {
@@ -2100,6 +2163,7 @@ pub impl ToJson for AppSortDirection with fn to_json(direction) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppThreadSourceKind {
   SourceCli
   SourceVscode
@@ -2111,7 +2175,7 @@ pub(all) enum AppThreadSourceKind {
   SourceSubAgentThreadSpawn
   SourceSubAgentOther
   SourceUnknown
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadSourceKind with fn to_json(kind) {
@@ -2131,6 +2195,7 @@ pub impl ToJson for AppThreadSourceKind with fn to_json(kind) {
 
 ///|
 /// Parameters for the app-server `thread/start` request.
+#derive(Debug)
 pub struct AppThreadStartParams {
   model : String?
   model_provider : String?
@@ -2148,7 +2213,7 @@ pub struct AppThreadStartParams {
   session_start_source : AppThreadStartSource?
   /// Optional client-supplied analytics classification for this thread.
   thread_source : String?
-} derive(Debug)
+}
 
 ///|
 pub fn AppThreadStartParams::new(
@@ -2235,6 +2300,7 @@ pub impl ToJson for AppThreadStartParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppApprovalPolicy {
   AppApprovalUntrusted
   AppApprovalOnFailure
@@ -2245,9 +2311,9 @@ pub(all) enum AppApprovalPolicy {
     rules~ : Bool,
     skill_approval~ : Bool,
     request_permissions~ : Bool,
-    mcp_elicitations~ : Bool
+    mcp_elicitations~ : Bool,
   )
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppApprovalPolicy with fn to_json(policy) {
@@ -2261,7 +2327,7 @@ pub impl ToJson for AppApprovalPolicy with fn to_json(policy) {
       rules~,
       skill_approval~,
       request_permissions~,
-      mcp_elicitations~
+      mcp_elicitations~,
     ) =>
       {
         "granular": {
@@ -2317,11 +2383,12 @@ pub impl FromJson for AppApprovalPolicy with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppApprovalsReviewer {
   AppReviewerUser
   AppReviewerAutoReview
   AppReviewerGuardianSubagent
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppApprovalsReviewer with fn to_json(reviewer) {
@@ -2343,11 +2410,12 @@ pub impl FromJson for AppApprovalsReviewer with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppPersonality {
   AppNoPersonality
   AppFriendlyPersonality
   AppPragmaticPersonality
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppPersonality with fn to_json(personality) {
@@ -2359,10 +2427,11 @@ pub impl ToJson for AppPersonality with fn to_json(personality) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppThreadStartSource {
   AppThreadStartup
   AppThreadClear
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadStartSource with fn to_json(source) {
@@ -2393,10 +2462,11 @@ pub impl FromJson for SandboxMode with fn from_json(value, path) {
 
 ///|
 /// Parameters for the app-server `thread/read` request.
+#derive(Debug)
 pub struct AppThreadReadParams {
   thread_id : String
   include_turns : Bool
-} derive(Debug)
+}
 
 ///|
 pub fn AppThreadReadParams::new(
@@ -2413,6 +2483,7 @@ pub impl ToJson for AppThreadReadParams with fn to_json(params) {
 
 ///|
 /// Parameters for the app-server `turn/start` request.
+#derive(Debug)
 pub struct AppTurnStartParams {
   thread_id : String
   client_user_message_id : String?
@@ -2427,7 +2498,7 @@ pub struct AppTurnStartParams {
   summary : AppReasoningSummary?
   personality : AppPersonality?
   output_schema : Json?
-} derive(Debug)
+}
 
 ///|
 pub fn AppTurnStartParams::new(
@@ -2501,11 +2572,12 @@ pub impl ToJson for AppTurnStartParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppUserInput {
   AppInputText(text~ : String)
   AppInputTextWithElements(
     text~ : String,
-    text_elements~ : Array[AppTextElement]
+    text_elements~ : Array[AppTextElement],
   )
   AppInputImage(url~ : String)
   AppInputImageWithDetail(url~ : String, detail~ : AppImageDetail)
@@ -2515,7 +2587,7 @@ pub(all) enum AppUserInput {
   AppInputLocalAudio(path~ : String)
   AppInputSkill(name~ : String, path~ : String)
   AppInputMention(name~ : String, path~ : String)
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppUserInput with fn to_json(input) {
@@ -2540,12 +2612,13 @@ pub impl ToJson for AppUserInput with fn to_json(input) {
 
 ///|
 /// Requested fidelity for image inputs.
+#derive(Debug)
 pub(all) enum AppImageDetail {
   AppImageAuto
   AppImageLow
   AppImageHigh
   AppImageOriginal
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppImageDetail with fn to_json(detail) {
@@ -2569,10 +2642,11 @@ pub impl FromJson for AppImageDetail with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppNetworkAccess {
   AppNetworkRestricted
   AppNetworkEnabled
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppNetworkAccess with fn to_json(access) {
@@ -2592,6 +2666,7 @@ pub impl FromJson for AppNetworkAccess with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppSandboxPolicy {
   AppDangerFullAccess
   AppReadOnly(network_access~ : Bool)
@@ -2600,9 +2675,9 @@ pub(all) enum AppSandboxPolicy {
     writable_roots~ : Array[String],
     network_access~ : Bool,
     exclude_tmpdir_env_var~ : Bool,
-    exclude_slash_tmp~ : Bool
+    exclude_slash_tmp~ : Bool,
   )
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppSandboxPolicy with fn to_json(policy) {
@@ -2616,7 +2691,7 @@ pub impl ToJson for AppSandboxPolicy with fn to_json(policy) {
       writable_roots~,
       network_access~,
       exclude_tmpdir_env_var~,
-      exclude_slash_tmp~
+      exclude_slash_tmp~,
     ) =>
       {
         "type": "workspaceWrite",
@@ -2671,6 +2746,7 @@ pub impl FromJson for AppSandboxPolicy with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppReasoningEffort {
   AppEffortNone
   AppEffortMinimal
@@ -2682,7 +2758,7 @@ pub(all) enum AppReasoningEffort {
   AppEffortUltra
   /// A server-defined reasoning effort not known to this SDK version.
   AppEffortCustom(String)
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppReasoningEffort with fn to_json(effort) {
@@ -2716,12 +2792,13 @@ pub impl FromJson for AppReasoningEffort with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppReasoningSummary {
   AppSummaryAuto
   AppSummaryConcise
   AppSummaryDetailed
   AppSummaryNone
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppReasoningSummary with fn to_json(summary) {
@@ -2746,10 +2823,11 @@ pub impl FromJson for AppReasoningSummary with fn from_json(value, path) {
 
 ///|
 /// Parameters for the app-server `turn/interrupt` request.
+#derive(Debug)
 pub struct AppTurnInterruptParams {
   thread_id : String
   turn_id : String
-} derive(Debug)
+}
 
 ///|
 pub fn AppTurnInterruptParams::new(
@@ -2778,10 +2856,11 @@ pub async fn CodexAppConnection::model_list(
 }
 
 ///|
+#derive(Debug)
 pub struct AppModelListResponse {
   data : ArrayView[AppModel]
   next_cursor : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppModelListResponse with fn from_json(value, path) {
@@ -2796,12 +2875,13 @@ pub impl FromJson for AppModelListResponse with fn from_json(value, path) {
 
 ///|
 /// Multi-agent runtime advertised by a Codex model.
+#derive(Debug)
 pub(all) enum AppMultiAgentVersion {
   AppMultiAgentDisabled
   AppMultiAgentV1
   AppMultiAgentV2
   AppMultiAgentCustom(String)
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMultiAgentVersion with fn from_json(value, path) {
@@ -2815,6 +2895,7 @@ pub impl FromJson for AppMultiAgentVersion with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppModel {
   id : String
   model : String
@@ -2835,7 +2916,7 @@ pub struct AppModel {
   default_service_tier : String?
   is_default : Bool
   priv raw : Json
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppModel with fn from_json(value, path) {
@@ -2934,12 +3015,13 @@ pub impl FromJson for AppModel with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppModelUpgradeInfo {
   model : String
   upgrade_copy : String?
   model_link : String?
   migration_markdown : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppModelUpgradeInfo with fn from_json(value, path) {
@@ -2965,9 +3047,10 @@ pub impl FromJson for AppModelUpgradeInfo with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppModelAvailabilityNux {
   message : String
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppModelAvailabilityNux with fn from_json(value, path) {
@@ -2978,11 +3061,12 @@ pub impl FromJson for AppModelAvailabilityNux with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppModelServiceTier {
   id : String
   name : String
   description : String
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppModelServiceTier with fn from_json(value, path) {
@@ -2999,10 +3083,11 @@ pub impl FromJson for AppModelServiceTier with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppReasoningEffortOption {
   reasoning_effort : AppReasoningEffort
   description : String
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppReasoningEffortOption with fn from_json(value, path) {
@@ -3024,10 +3109,11 @@ pub impl FromJson for AppReasoningEffortOption with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppInputModality {
   AppTextModality
   AppImageModality
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppInputModality with fn from_json(value, path) {
@@ -3040,6 +3126,7 @@ pub impl FromJson for AppInputModality with fn from_json(value, path) {
 
 ///|
 /// Parameters for the app-server `model/list` request.
+#derive(Debug)
 pub struct AppModelListParams {
   /// Opaque pagination cursor returned by a previous call.
   cursor : String?
@@ -3047,7 +3134,7 @@ pub struct AppModelListParams {
   limit : UInt32?
   /// Include models hidden from the default picker list.
   include_hidden : Bool?
-} derive(Debug)
+}
 
 ///|
 pub fn AppModelListParams::new(
@@ -3142,12 +3229,14 @@ async fn CodexAppConnection::serve_requests(
 
 ///|
 /// Server-initiated app-server request.
+#derive(Debug)
 pub struct AppServerRequest {
   priv id : AppRequestId
   details : AppServerRequestDetails
-} derive(Debug)
+}
 
 ///|
+#derive(Debug)
 pub enum AppServerRequestDetails {
   AppCommandExecutionApprovalRequest(AppCommandExecutionApprovalRequest)
   AppFileChangeApprovalRequest(AppFileChangeApprovalRequest)
@@ -3160,42 +3249,43 @@ pub enum AppServerRequestDetails {
   /// Server request not modeled by a typed variant. This keeps newly added or
   /// experimental methods available to request handlers without data loss.
   AppRawServerRequest(rpc_method~ : String, params~ : Json?)
-} derive(Debug)
+}
 
 ///|
+#derive(Debug)
 pub(all) enum AppServerResponse {
   AppCommandExecutionApprovalResponse(
-    decision~ : AppCommandExecutionApprovalDecision
+    decision~ : AppCommandExecutionApprovalDecision,
   )
   AppFileChangeApprovalResponse(decision~ : AppFileChangeApprovalDecision)
   AppToolRequestUserInputResponse(
-    answers~ : Map[String, AppToolRequestUserInputAnswer]
+    answers~ : Map[String, AppToolRequestUserInputAnswer],
   )
   AppDynamicToolCallResponse(
     content_items~ : ArrayView[AppDynamicToolCallOutputContentItem],
-    success~ : Bool
+    success~ : Bool,
   )
   AppPermissionsRequestApprovalResponse(
     permissions~ : AppGrantedPermissionProfile,
     scope~ : AppPermissionGrantScope,
-    strict_auto_review~ : Bool?
+    strict_auto_review~ : Bool?,
   )
   AppChatgptAuthTokensRefreshResponse(
     access_token~ : String,
     chatgpt_account_id~ : String,
-    chatgpt_plan_type~ : String?
+    chatgpt_plan_type~ : String?,
   )
   AppAttestationGenerateResponse(token~ : String)
   AppMcpServerElicitationResponse(
     action~ : AppMcpServerElicitationAction,
     content~ : Json?,
-    meta~ : Json?
+    meta~ : Json?,
   )
   /// Raw JSON result for `AppRawServerRequest` or protocol extensions.
   AppRawServerResponse(Json)
   /// JSON-RPC error for a raw or unsupported server-initiated request.
   AppRawServerError(code~ : Int64, message~ : String, data~ : Json?)
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppServerResponse with fn to_json(response) {
@@ -3208,7 +3298,7 @@ pub impl ToJson for AppServerResponse with fn to_json(response) {
     AppPermissionsRequestApprovalResponse(
       permissions~,
       scope~,
-      strict_auto_review~
+      strict_auto_review~,
     ) => {
       let obj : Map[String, Json] = {
         "permissions": permissions.to_json(),
@@ -3220,7 +3310,7 @@ pub impl ToJson for AppServerResponse with fn to_json(response) {
     AppChatgptAuthTokensRefreshResponse(
       access_token~,
       chatgpt_account_id~,
-      chatgpt_plan_type~
+      chatgpt_plan_type~,
     ) =>
       {
         "accessToken": access_token,
@@ -3256,6 +3346,7 @@ pub impl ToJson for AppServerResponse with fn to_json(response) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppCommandExecutionApprovalRequest {
   kind : AppCommandExecutionApprovalKind
   thread_id : String
@@ -3272,13 +3363,14 @@ pub(all) struct AppCommandExecutionApprovalRequest {
   proposed_execpolicy_amendment : ArrayView[String]?
   proposed_network_policy_amendments : ArrayView[AppNetworkPolicyAmendment]?
   priv raw : Json
-} derive(Debug)
+}
 
 ///|
+#derive(Debug)
 pub(all) enum AppCommandExecutionApprovalKind {
   AppCommandApprovalCommand
   AppCommandApprovalWriteStdin
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppCommandExecutionApprovalKind with fn from_json(
@@ -3293,12 +3385,13 @@ pub impl FromJson for AppCommandExecutionApprovalKind with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub enum AppNetworkApprovalProtocol {
   AppNetworkApprovalHttp
   AppNetworkApprovalHttps
   AppNetworkApprovalSocks5Tcp
   AppNetworkApprovalSocks5Udp
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppNetworkApprovalProtocol with fn from_json(value, path) {
@@ -3312,10 +3405,11 @@ pub impl FromJson for AppNetworkApprovalProtocol with fn from_json(value, path) 
 }
 
 ///|
+#derive(Debug)
 pub struct AppNetworkApprovalContext {
   host : String
   protocol : AppNetworkApprovalProtocol
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppNetworkApprovalContext with fn from_json(value, path) {
@@ -3326,12 +3420,13 @@ pub impl FromJson for AppNetworkApprovalContext with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppCommandAction {
   AppCommandReadAction(command~ : String, name~ : String, path~ : String)
   AppCommandListFilesAction(command~ : String, path~ : String?)
   AppCommandSearchAction(command~ : String, query~ : String?, path~ : String?)
   AppCommandUnknownAction(command~ : String)
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppCommandAction with fn from_json(value, path) {
@@ -3449,6 +3544,7 @@ pub impl FromJson for AppCommandExecutionApprovalRequest with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppCommandExecutionApprovalDecision {
   AppCommandAccept
   AppCommandAcceptForSession
@@ -3456,13 +3552,14 @@ pub(all) enum AppCommandExecutionApprovalDecision {
   AppCommandCancel
   AppCommandAcceptWithExecpolicyAmendment(ArrayView[String])
   AppCommandApplyNetworkPolicyAmendment(AppNetworkPolicyAmendment)
-} derive(Debug)
+}
 
 ///|
+#derive(Debug)
 pub(all) enum AppNetworkPolicyRuleAction {
   AppNetworkPolicyAllow
   AppNetworkPolicyDeny
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppNetworkPolicyRuleAction with fn to_json(action) {
@@ -3482,10 +3579,11 @@ pub impl FromJson for AppNetworkPolicyRuleAction with fn from_json(value, path) 
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppNetworkPolicyAmendment {
   host : String
   action : AppNetworkPolicyRuleAction
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppNetworkPolicyAmendment with fn to_json(amendment) {
@@ -3519,6 +3617,7 @@ pub impl ToJson for AppCommandExecutionApprovalDecision with fn to_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppFileChangeApprovalRequest {
   thread_id : String
   turn_id : String
@@ -3527,7 +3626,7 @@ pub(all) struct AppFileChangeApprovalRequest {
   reason : String?
   grant_root : String?
   priv raw : Json
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppFileChangeApprovalRequest with fn from_json(
@@ -3558,12 +3657,13 @@ pub impl FromJson for AppFileChangeApprovalRequest with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppFileChangeApprovalDecision {
   AppFileChangeAccept
   AppFileChangeAcceptForSession
   AppFileChangeDecline
   AppFileChangeCancel
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppFileChangeApprovalDecision with fn to_json(decision) {
@@ -3576,6 +3676,7 @@ pub impl ToJson for AppFileChangeApprovalDecision with fn to_json(decision) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppToolRequestUserInputRequest {
   thread_id : String
   turn_id : String
@@ -3584,7 +3685,7 @@ pub(all) struct AppToolRequestUserInputRequest {
   is_blocking : Bool
   auto_resolution_ms : Int64?
   priv raw : Json
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppToolRequestUserInputRequest with fn from_json(
@@ -3621,6 +3722,7 @@ pub impl FromJson for AppToolRequestUserInputRequest with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppDynamicToolCallRequest {
   thread_id : String
   turn_id : String
@@ -3629,7 +3731,7 @@ pub(all) struct AppDynamicToolCallRequest {
   tool : String
   arguments : Json
   priv raw : Json
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppDynamicToolCallRequest with fn from_json(value, path) {
@@ -3660,6 +3762,7 @@ pub impl FromJson for AppDynamicToolCallRequest with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppToolRequestUserInputQuestion {
   id : String
   header : String
@@ -3667,7 +3770,7 @@ pub(all) struct AppToolRequestUserInputQuestion {
   is_other : Bool
   is_secret : Bool
   options : ArrayView[AppToolRequestUserInputOption]?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppToolRequestUserInputQuestion with fn from_json(
@@ -3701,15 +3804,17 @@ pub impl FromJson for AppToolRequestUserInputQuestion with fn from_json(
 }
 
 ///|
+#derive(Debug, FromJson)
 pub(all) struct AppToolRequestUserInputOption {
   label : String
   description : String
-} derive(Debug, FromJson)
+}
 
 ///|
+#derive(Debug, ToJson)
 pub(all) struct AppToolRequestUserInputAnswer {
   answers : ArrayView[String]
-} derive(Debug, ToJson)
+}
 
 ///|
 /// Respond to a server-initiated JSON-RPC request.
@@ -3780,10 +3885,11 @@ fn CodexAppConnection::close(self : CodexAppConnection) -> Unit {
 
 ///|
 /// JSON-RPC request id used by the Codex app server protocol.
+#derive(Debug, Eq)
 pub enum AppRequestId {
   StringId(String)
   IntId(Int64)
-} derive(Debug, Eq)
+}
 
 ///|
 pub impl ToJson for AppRequestId with fn to_json(id) {
@@ -3861,10 +3967,11 @@ fn app_put_string(
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppNullableString {
   AppNullableStringNull
   AppNullableStringValue(String)
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppNullableString with fn to_json(value) {
@@ -3955,11 +4062,12 @@ fn app_put_strings(
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppClientInfo {
   name : String
   title : String?
   version : String
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppClientInfo with fn to_json(info) {
@@ -3969,6 +4077,7 @@ pub impl ToJson for AppClientInfo with fn to_json(info) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppInitializeCapabilities {
   experimental_api : Bool
   request_attestation : Bool
@@ -3978,7 +4087,7 @@ pub(all) struct AppInitializeCapabilities {
   opt_out_notification_methods : Array[String]?
   /// MCP extension settings declared by this client.
   extensions : Map[String, Json]?
-} derive(Debug)
+}
 
 ///|
 pub fn AppInitializeCapabilities::new(
@@ -4020,10 +4129,11 @@ pub impl ToJson for AppInitializeCapabilities with fn to_json(capabilities) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppInitializeParams {
   client_info : AppClientInfo
   capabilities : AppInitializeCapabilities?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppInitializeParams with fn to_json(params) {
@@ -4036,6 +4146,7 @@ pub impl ToJson for AppInitializeParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadForkParams {
   thread_id : String
   /// Optional last turn to include in the fork.
@@ -4052,7 +4163,7 @@ pub(all) struct AppThreadForkParams {
   developer_instructions : String?
   ephemeral : Bool?
   thread_source : String?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadForkParams with fn to_json(params) {
@@ -4082,11 +4193,12 @@ pub impl ToJson for AppThreadForkParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadMetadataGitInfoUpdateParams {
   sha : AppNullableString?
   branch : AppNullableString?
   origin_url : AppNullableString?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadMetadataGitInfoUpdateParams with fn to_json(params) {
@@ -4098,10 +4210,11 @@ pub impl ToJson for AppThreadMetadataGitInfoUpdateParams with fn to_json(params)
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadMetadataUpdateParams {
   thread_id : String
   git_info : AppThreadMetadataGitInfoUpdateParams?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadMetadataUpdateParams with fn to_json(params) {
@@ -4113,10 +4226,11 @@ pub impl ToJson for AppThreadMetadataUpdateParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadShellCommandParams {
   thread_id : String
   command : String
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadShellCommandParams with fn to_json(params) {
@@ -4124,10 +4238,11 @@ pub impl ToJson for AppThreadShellCommandParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadApproveGuardianDeniedActionParams {
   thread_id : String
   event : Json
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadApproveGuardianDeniedActionParams with fn to_json(
@@ -4137,10 +4252,11 @@ pub impl ToJson for AppThreadApproveGuardianDeniedActionParams with fn to_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadRollbackParams {
   thread_id : String
   num_turns : UInt32
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadRollbackParams with fn to_json(params) {
@@ -4148,10 +4264,11 @@ pub impl ToJson for AppThreadRollbackParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadInjectItemsParams {
   thread_id : String
   items : Array[Json]
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadInjectItemsParams with fn to_json(params) {
@@ -4159,9 +4276,10 @@ pub impl ToJson for AppThreadInjectItemsParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppHooksListParams {
   cwds : Array[String]?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppHooksListParams with fn to_json(params) {
@@ -4171,11 +4289,12 @@ pub impl ToJson for AppHooksListParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppMarketplaceAddParams {
   source : String
   ref_name : String?
   sparse_paths : Array[String]?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppMarketplaceAddParams with fn to_json(params) {
@@ -4186,9 +4305,10 @@ pub impl ToJson for AppMarketplaceAddParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppMarketplaceRemoveParams {
   marketplace_name : String
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppMarketplaceRemoveParams with fn to_json(params) {
@@ -4196,9 +4316,10 @@ pub impl ToJson for AppMarketplaceRemoveParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppMarketplaceUpgradeParams {
   marketplace_name : String?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppMarketplaceUpgradeParams with fn to_json(params) {
@@ -4208,11 +4329,12 @@ pub impl ToJson for AppMarketplaceUpgradeParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppPluginListMarketplaceKind {
   AppPluginMarketplaceLocal
   AppPluginMarketplaceWorkspaceDirectory
   AppPluginMarketplaceSharedWithMe
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppPluginListMarketplaceKind with fn to_json(kind) {
@@ -4225,10 +4347,11 @@ pub impl ToJson for AppPluginListMarketplaceKind with fn to_json(kind) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppPluginListParams {
   cwds : Array[String]?
   marketplace_kinds : Array[AppPluginListMarketplaceKind]?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppPluginListParams with fn to_json(params) {
@@ -4241,11 +4364,12 @@ pub impl ToJson for AppPluginListParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppPluginReadParams {
   marketplace_path : String?
   remote_marketplace_name : String?
   plugin_name : String
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppPluginReadParams with fn to_json(params) {
@@ -4256,9 +4380,10 @@ pub impl ToJson for AppPluginReadParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppFsPathParams {
   path : String
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppFsPathParams with fn to_json(params) {
@@ -4266,10 +4391,11 @@ pub impl ToJson for AppFsPathParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppFsWriteFileParams {
   path : String
   data_base64 : String
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppFsWriteFileParams with fn to_json(params) {
@@ -4277,10 +4403,11 @@ pub impl ToJson for AppFsWriteFileParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppFsCreateDirectoryParams {
   path : String
   recursive : Bool?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppFsCreateDirectoryParams with fn to_json(params) {
@@ -4290,11 +4417,12 @@ pub impl ToJson for AppFsCreateDirectoryParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppFsRemoveParams {
   path : String
   recursive : Bool?
   force : Bool?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppFsRemoveParams with fn to_json(params) {
@@ -4305,11 +4433,12 @@ pub impl ToJson for AppFsRemoveParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppFsCopyParams {
   source_path : String
   destination_path : String
   recursive : Bool?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppFsCopyParams with fn to_json(params) {
@@ -4322,10 +4451,11 @@ pub impl ToJson for AppFsCopyParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppFsWatchParams {
   watch_id : String
   path : String
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppFsWatchParams with fn to_json(params) {
@@ -4333,9 +4463,10 @@ pub impl ToJson for AppFsWatchParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppFsUnwatchParams {
   watch_id : String
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppFsUnwatchParams with fn to_json(params) {
@@ -4343,11 +4474,12 @@ pub impl ToJson for AppFsUnwatchParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppSkillsConfigWriteParams {
   path : String?
   name : String?
   enabled : Bool
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppSkillsConfigWriteParams with fn to_json(params) {
@@ -4358,11 +4490,12 @@ pub impl ToJson for AppSkillsConfigWriteParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppPluginInstallParams {
   marketplace_path : String?
   remote_marketplace_name : String?
   plugin_name : String
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppPluginInstallParams with fn to_json(params) {
@@ -4373,9 +4506,10 @@ pub impl ToJson for AppPluginInstallParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppPluginUninstallParams {
   plugin_id : String
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppPluginUninstallParams with fn to_json(params) {
@@ -4383,12 +4517,13 @@ pub impl ToJson for AppPluginUninstallParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppReviewTarget {
   AppReviewUncommittedChanges
   AppReviewBaseBranch(branch~ : String)
   AppReviewCommit(sha~ : String, title~ : String?)
   AppReviewCustom(instructions~ : String)
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppReviewTarget with fn to_json(target) {
@@ -4409,10 +4544,11 @@ pub impl ToJson for AppReviewTarget with fn to_json(target) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppReviewDelivery {
   AppReviewInline
   AppReviewDetached
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppReviewDelivery with fn to_json(delivery) {
@@ -4423,11 +4559,12 @@ pub impl ToJson for AppReviewDelivery with fn to_json(delivery) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppReviewStartParams {
   thread_id : String
   target : AppReviewTarget
   delivery : AppReviewDelivery?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppReviewStartParams with fn to_json(params) {
@@ -4442,10 +4579,11 @@ pub impl ToJson for AppReviewStartParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppCursorLimitParams {
   cursor : String?
   limit : UInt32?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppCursorLimitParams with fn to_json(params) {
@@ -4456,9 +4594,10 @@ pub impl ToJson for AppCursorLimitParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppExperimentalFeatureEnablementSetParams {
   enablement : Map[String, Bool]
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppExperimentalFeatureEnablementSetParams with fn to_json(
@@ -4468,11 +4607,12 @@ pub impl ToJson for AppExperimentalFeatureEnablementSetParams with fn to_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppMcpServerOauthLoginParams {
   name : String
   scopes : Array[String]?
   timeout_secs : Int64?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppMcpServerOauthLoginParams with fn to_json(params) {
@@ -4483,10 +4623,11 @@ pub impl ToJson for AppMcpServerOauthLoginParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppMcpServerStatusDetail {
   AppMcpServerStatusFull
   AppMcpServerStatusToolsAndAuthOnly
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppMcpServerStatusDetail with fn to_json(detail) {
@@ -4497,11 +4638,12 @@ pub impl ToJson for AppMcpServerStatusDetail with fn to_json(detail) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppMcpServerStatusListParams {
   cursor : String?
   limit : UInt32?
   detail : AppMcpServerStatusDetail?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppMcpServerStatusListParams with fn to_json(params) {
@@ -4515,11 +4657,12 @@ pub impl ToJson for AppMcpServerStatusListParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppMcpResourceReadParams {
   thread_id : String?
   server : String
   uri : String
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppMcpResourceReadParams with fn to_json(params) {
@@ -4529,13 +4672,14 @@ pub impl ToJson for AppMcpResourceReadParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppMcpServerToolCallParams {
   thread_id : String
   server : String
   tool : String
   arguments : Json?
   meta : Json?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppMcpServerToolCallParams with fn to_json(params) {
@@ -4550,10 +4694,11 @@ pub impl ToJson for AppMcpServerToolCallParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppWindowsSandboxSetupMode {
   AppWindowsSandboxElevated
   AppWindowsSandboxUnelevated
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppWindowsSandboxSetupMode with fn to_json(mode) {
@@ -4573,10 +4718,11 @@ pub impl FromJson for AppWindowsSandboxSetupMode with fn from_json(value, path) 
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppWindowsSandboxSetupStartParams {
   mode : AppWindowsSandboxSetupMode
   cwd : String?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppWindowsSandboxSetupStartParams with fn to_json(params) {
@@ -4586,6 +4732,7 @@ pub impl ToJson for AppWindowsSandboxSetupStartParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppLoginAccountParams {
   AppLoginApiKey(api_key~ : String)
   AppLoginChatGPT(codex_streamlined_login~ : Bool?)
@@ -4593,9 +4740,9 @@ pub(all) enum AppLoginAccountParams {
   AppLoginChatGPTAuthTokens(
     access_token~ : String,
     chatgpt_account_id~ : String,
-    chatgpt_plan_type~ : String?
+    chatgpt_plan_type~ : String?,
   )
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppLoginAccountParams with fn to_json(params) {
@@ -4610,7 +4757,7 @@ pub impl ToJson for AppLoginAccountParams with fn to_json(params) {
     AppLoginChatGPTAuthTokens(
       access_token~,
       chatgpt_account_id~,
-      chatgpt_plan_type~
+      chatgpt_plan_type~,
     ) => {
       let obj : Map[String, Json] = {
         "type": "chatgptAuthTokens",
@@ -4624,9 +4771,10 @@ pub impl ToJson for AppLoginAccountParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppCancelLoginAccountParams {
   login_id : String
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppCancelLoginAccountParams with fn to_json(params) {
@@ -4634,10 +4782,11 @@ pub impl ToJson for AppCancelLoginAccountParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppAddCreditsNudgeKind {
   AppNudgeCredits
   AppNudgeUsageLimit
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppAddCreditsNudgeKind with fn to_json(kind) {
@@ -4648,9 +4797,10 @@ pub impl ToJson for AppAddCreditsNudgeKind with fn to_json(kind) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppSendAddCreditsNudgeEmailParams {
   kind : AppAddCreditsNudgeKind
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppSendAddCreditsNudgeEmailParams with fn to_json(params) {
@@ -4658,6 +4808,7 @@ pub impl ToJson for AppSendAddCreditsNudgeEmailParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppFeedbackUploadParams {
   classification : String
   reason : String?
@@ -4665,7 +4816,7 @@ pub(all) struct AppFeedbackUploadParams {
   include_logs : Bool
   extra_log_files : Array[String]?
   tags : Map[String, String]?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppFeedbackUploadParams with fn to_json(params) {
@@ -4683,10 +4834,11 @@ pub impl ToJson for AppFeedbackUploadParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppCommandExecTerminalSize {
   rows : UInt16
   cols : UInt16
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppCommandExecTerminalSize with fn to_json(size) {
@@ -4694,6 +4846,7 @@ pub impl ToJson for AppCommandExecTerminalSize with fn to_json(size) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppCommandExecParams {
   command : Array[String]
   process_id : String?
@@ -4708,7 +4861,7 @@ pub(all) struct AppCommandExecParams {
   env : Map[String, String?]?
   size : AppCommandExecTerminalSize?
   sandbox_policy : AppSandboxPolicy?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppCommandExecParams with fn to_json(params) {
@@ -4735,11 +4888,12 @@ pub impl ToJson for AppCommandExecParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppCommandExecWriteParams {
   process_id : String
   delta_base64 : String?
   close_stdin : Bool?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppCommandExecWriteParams with fn to_json(params) {
@@ -4750,9 +4904,10 @@ pub impl ToJson for AppCommandExecWriteParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppCommandExecProcessParams {
   process_id : String
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppCommandExecProcessParams with fn to_json(params) {
@@ -4760,10 +4915,11 @@ pub impl ToJson for AppCommandExecProcessParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppCommandExecResizeParams {
   process_id : String
   size : AppCommandExecTerminalSize
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppCommandExecResizeParams with fn to_json(params) {
@@ -4771,10 +4927,11 @@ pub impl ToJson for AppCommandExecResizeParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppExternalAgentConfigDetectParams {
   include_home : Bool?
   cwds : Array[String]?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppExternalAgentConfigDetectParams with fn to_json(params) {
@@ -4785,14 +4942,16 @@ pub impl ToJson for AppExternalAgentConfigDetectParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppExternalAgentConfigMigrationItem {
   item_type : AppExternalAgentConfigMigrationItemType
   description : String
   cwd : String?
   details : AppMigrationDetails?
-} derive(Debug)
+}
 
 ///|
+#derive(Debug)
 pub(all) enum AppExternalAgentConfigMigrationItemType {
   AppMigrationAgentsMd
   AppMigrationConfig
@@ -4803,7 +4962,7 @@ pub(all) enum AppExternalAgentConfigMigrationItemType {
   AppMigrationHooks
   AppMigrationCommands
   AppMigrationSessions
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppExternalAgentConfigMigrationItemType with fn to_json(
@@ -4845,6 +5004,7 @@ pub impl FromJson for AppExternalAgentConfigMigrationItemType with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppMigrationDetails {
   plugins : ArrayView[AppPluginsMigration]
   sessions : ArrayView[AppSessionMigration]
@@ -4852,7 +5012,7 @@ pub(all) struct AppMigrationDetails {
   hooks : ArrayView[AppNamedMigration]
   subagents : ArrayView[AppNamedMigration]
   commands : ArrayView[AppNamedMigration]
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppMigrationDetails with fn to_json(details) {
@@ -4909,10 +5069,11 @@ pub impl FromJson for AppMigrationDetails with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppPluginsMigration {
   marketplace_name : String
   plugin_names : ArrayView[String]
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppPluginsMigration with fn to_json(migration) {
@@ -4942,11 +5103,12 @@ pub impl FromJson for AppPluginsMigration with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppSessionMigration {
   path : String
   cwd : String
   title : String?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppSessionMigration with fn to_json(migration) {
@@ -4977,9 +5139,10 @@ pub impl FromJson for AppSessionMigration with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppNamedMigration {
   name : String
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppNamedMigration with fn to_json(migration) {
@@ -5009,9 +5172,10 @@ pub impl ToJson for AppExternalAgentConfigMigrationItem with fn to_json(item) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppExternalAgentConfigImportParams {
   migration_items : Array[AppExternalAgentConfigMigrationItem]
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppExternalAgentConfigImportParams with fn to_json(params) {
@@ -5019,10 +5183,11 @@ pub impl ToJson for AppExternalAgentConfigImportParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppMergeStrategy {
   AppMergeReplace
   AppMergeUpsert
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppMergeStrategy with fn to_json(strategy) {
@@ -5033,11 +5198,12 @@ pub impl ToJson for AppMergeStrategy with fn to_json(strategy) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppConfigEdit {
   key_path : String
   value : Json
   merge_strategy : AppMergeStrategy
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppConfigEdit with fn to_json(edit) {
@@ -5049,13 +5215,14 @@ pub impl ToJson for AppConfigEdit with fn to_json(edit) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppConfigValueWriteParams {
   key_path : String
   value : Json
   merge_strategy : AppMergeStrategy
   file_path : String?
   expected_version : String?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppConfigValueWriteParams with fn to_json(params) {
@@ -5070,12 +5237,13 @@ pub impl ToJson for AppConfigValueWriteParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppConfigBatchWriteParams {
   edits : Array[AppConfigEdit]
   file_path : String?
   expected_version : String?
   reload_user_config : Bool?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppConfigBatchWriteParams with fn to_json(params) {
@@ -5087,9 +5255,10 @@ pub impl ToJson for AppConfigBatchWriteParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppAccountReadParams {
   refresh_token : Bool
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppAccountReadParams with fn to_json(params) {
@@ -5097,11 +5266,12 @@ pub impl ToJson for AppAccountReadParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppFuzzyFileSearchParams {
   query : String
   roots : Array[String]
   cancellation_token : String?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppFuzzyFileSearchParams with fn to_json(params) {
@@ -5145,12 +5315,13 @@ async fn CodexAppConnection::call_empty(
 }
 
 ///|
+#derive(Debug)
 pub struct AppInitializeResponse {
   user_agent : String
   codex_home : String
   platform_family : String
   platform_os : String
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppInitializeResponse with fn from_json(value, path) {
@@ -5168,6 +5339,7 @@ pub impl FromJson for AppInitializeResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppThreadForkResponse {
   thread : AppThread
   model : String
@@ -5179,7 +5351,7 @@ pub struct AppThreadForkResponse {
   approvals_reviewer : AppApprovalsReviewer
   sandbox : AppSandboxPolicy
   reasoning_effort : AppReasoningEffort?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadForkResponse with fn from_json(value, path) {
@@ -5201,9 +5373,10 @@ pub impl FromJson for AppThreadForkResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppThreadMetadataUpdateResponse {
   thread : AppThread
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadMetadataUpdateResponse with fn from_json(
@@ -5217,9 +5390,10 @@ pub impl FromJson for AppThreadMetadataUpdateResponse with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub struct AppThreadRollbackResponse {
   thread : AppThread
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadRollbackResponse with fn from_json(value, path) {
@@ -5230,10 +5404,11 @@ pub impl FromJson for AppThreadRollbackResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppHookErrorInfo {
   path : String
   message : String
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppHookErrorInfo with fn from_json(value, path) {
@@ -5244,6 +5419,7 @@ pub impl FromJson for AppHookErrorInfo with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppHookMetadata {
   key : String
   event_name : AppHookEventName
@@ -5261,9 +5437,10 @@ pub struct AppHookMetadata {
   current_hash : String
   trust_status : AppHookTrustStatus
   priv raw : Json
-} derive(Debug)
+}
 
 ///|
+#derive(Debug)
 pub enum AppHookEventName {
   AppHookPreToolUse
   AppHookPermissionRequest
@@ -5273,7 +5450,7 @@ pub enum AppHookEventName {
   AppHookSessionStart
   AppHookUserPromptSubmit
   AppHookStop
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppHookEventName with fn from_json(value, path) {
@@ -5291,11 +5468,12 @@ pub impl FromJson for AppHookEventName with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppHookHandlerType {
   AppHookCommandHandler
   AppHookPromptHandler
   AppHookAgentHandler
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppHookHandlerType with fn from_json(value, path) {
@@ -5308,6 +5486,7 @@ pub impl FromJson for AppHookHandlerType with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppHookSource {
   AppHookSystemSource
   AppHookUserSource
@@ -5319,7 +5498,7 @@ pub enum AppHookSource {
   AppHookLegacyManagedConfigFileSource
   AppHookLegacyManagedConfigMdmSource
   AppHookUnknownSource
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppHookSource with fn from_json(value, path) {
@@ -5339,12 +5518,13 @@ pub impl FromJson for AppHookSource with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppHookTrustStatus {
   AppHookManagedTrust
   AppHookUntrusted
   AppHookTrusted
   AppHookModified
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppHookTrustStatus with fn from_json(value, path) {
@@ -5410,12 +5590,13 @@ pub impl FromJson for AppHookMetadata with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppHooksListEntry {
   cwd : String
   hooks : ArrayView[AppHookMetadata]
   warnings : ArrayView[String]
   errors : ArrayView[AppHookErrorInfo]
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppHooksListEntry with fn from_json(value, path) {
@@ -5438,9 +5619,10 @@ pub impl FromJson for AppHooksListEntry with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppHooksListResponse {
   data : ArrayView[AppHooksListEntry]
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppHooksListResponse with fn from_json(value, path) {
@@ -5451,11 +5633,12 @@ pub impl FromJson for AppHooksListResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppMarketplaceAddResponse {
   marketplace_name : String
   installed_root : String
   already_added : Bool
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMarketplaceAddResponse with fn from_json(value, path) {
@@ -5476,10 +5659,11 @@ pub impl FromJson for AppMarketplaceAddResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppMarketplaceRemoveResponse {
   marketplace_name : String
   installed_root : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMarketplaceRemoveResponse with fn from_json(
@@ -5504,10 +5688,11 @@ pub impl FromJson for AppMarketplaceRemoveResponse with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub struct AppMarketplaceUpgradeErrorInfo {
   marketplace_name : String
   message : String
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMarketplaceUpgradeErrorInfo with fn from_json(
@@ -5526,11 +5711,12 @@ pub impl FromJson for AppMarketplaceUpgradeErrorInfo with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub struct AppMarketplaceUpgradeResponse {
   selected_marketplaces : ArrayView[String]
   upgraded_roots : ArrayView[String]
   errors : ArrayView[AppMarketplaceUpgradeErrorInfo]
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMarketplaceUpgradeResponse with fn from_json(
@@ -5560,10 +5746,11 @@ pub impl FromJson for AppMarketplaceUpgradeResponse with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub struct AppMarketplaceInterface {
   display_name : String?
   priv raw : Json
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMarketplaceInterface with fn from_json(value, path) {
@@ -5577,10 +5764,11 @@ pub impl FromJson for AppMarketplaceInterface with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppPluginAuthPolicy {
   AppPluginAuthOnInstall
   AppPluginAuthOnUse
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppPluginAuthPolicy with fn from_json(value, path) {
@@ -5592,11 +5780,12 @@ pub impl FromJson for AppPluginAuthPolicy with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppPluginInstallPolicy {
   AppPluginInstallNotAvailable
   AppPluginInstallAvailable
   AppPluginInstallInstalledByDefault
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppPluginInstallPolicy with fn from_json(value, path) {
@@ -5609,16 +5798,17 @@ pub impl FromJson for AppPluginInstallPolicy with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppPluginSource {
   AppPluginSourceLocal(path~ : String)
   AppPluginSourceGit(
     url~ : String,
     path~ : String?,
     ref_name~ : String?,
-    sha~ : String?
+    sha~ : String?,
   )
   AppPluginSourceRemote
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppPluginSource with fn from_json(value, path) {
@@ -5656,6 +5846,7 @@ pub impl FromJson for AppPluginSource with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppPluginInterface {
   display_name : String?
   short_description : String?
@@ -5675,7 +5866,7 @@ pub struct AppPluginInterface {
   screenshots : ArrayView[String]
   screenshot_urls : ArrayView[String]
   priv raw : Json
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppPluginInterface with fn from_json(value, path) {
@@ -5756,6 +5947,7 @@ pub impl FromJson for AppPluginInterface with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppPluginSummary {
   id : String
   name : String
@@ -5766,7 +5958,7 @@ pub struct AppPluginSummary {
   auth_policy : AppPluginAuthPolicy
   interface : AppPluginInterface?
   priv raw : Json
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppPluginSummary with fn from_json(value, path) {
@@ -5805,13 +5997,14 @@ pub impl FromJson for AppPluginSummary with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppPluginMarketplaceEntry {
   name : String
   path : String?
   interface : AppMarketplaceInterface?
   plugins : ArrayView[AppPluginSummary]
   priv raw : Json
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppPluginMarketplaceEntry with fn from_json(value, path) {
@@ -5839,10 +6032,11 @@ pub impl FromJson for AppPluginMarketplaceEntry with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppMarketplaceLoadErrorInfo {
   marketplace_path : String
   message : String
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMarketplaceLoadErrorInfo with fn from_json(value, path) {
@@ -5858,11 +6052,12 @@ pub impl FromJson for AppMarketplaceLoadErrorInfo with fn from_json(value, path)
 }
 
 ///|
+#derive(Debug)
 pub struct AppPluginListResponse {
   marketplaces : ArrayView[AppPluginMarketplaceEntry]
   marketplace_load_errors : ArrayView[AppMarketplaceLoadErrorInfo]
   featured_plugin_ids : ArrayView[String]
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppPluginListResponse with fn from_json(value, path) {
@@ -5894,13 +6089,14 @@ pub impl FromJson for AppPluginListResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppSummary {
   id : String
   name : String
   description : String?
   install_url : String?
   needs_auth : Bool
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppSummary with fn from_json(value, path) {
@@ -5925,6 +6121,7 @@ pub impl FromJson for AppSummary with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppPluginDetail {
   marketplace_name : String
   marketplace_path : String?
@@ -5934,9 +6131,10 @@ pub struct AppPluginDetail {
   apps : ArrayView[AppSummary]
   mcp_servers : ArrayView[String]
   priv raw : Json
-} derive(Debug)
+}
 
 ///|
+#derive(Debug)
 pub struct AppSkillSummary {
   name : String
   description : String
@@ -5944,7 +6142,7 @@ pub struct AppSkillSummary {
   interface : AppSkillInterface?
   path : String?
   enabled : Bool
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppSkillSummary with fn from_json(value, path) {
@@ -5978,6 +6176,7 @@ pub impl FromJson for AppSkillSummary with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppSkillInterface {
   display_name : String?
   short_description : String?
@@ -5985,7 +6184,7 @@ pub struct AppSkillInterface {
   icon_large : String?
   brand_color : String?
   default_prompt : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppSkillInterface with fn from_json(value, path) {
@@ -6048,9 +6247,10 @@ pub impl FromJson for AppPluginDetail with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppPluginReadResponse {
   plugin : AppPluginDetail
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppPluginReadResponse with fn from_json(value, path) {
@@ -6061,9 +6261,10 @@ pub impl FromJson for AppPluginReadResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppFsReadFileResponse {
   data_base64 : String
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppFsReadFileResponse with fn from_json(value, path) {
@@ -6074,13 +6275,14 @@ pub impl FromJson for AppFsReadFileResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppFsGetMetadataResponse {
   is_directory : Bool
   is_file : Bool
   is_symlink : Bool
   created_at_ms : Int64
   modified_at_ms : Int64
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppFsGetMetadataResponse with fn from_json(value, path) {
@@ -6105,11 +6307,12 @@ pub impl FromJson for AppFsGetMetadataResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppFsReadDirectoryEntry {
   file_name : String
   is_directory : Bool
   is_file : Bool
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppFsReadDirectoryEntry with fn from_json(value, path) {
@@ -6130,9 +6333,10 @@ pub impl FromJson for AppFsReadDirectoryEntry with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppFsReadDirectoryResponse {
   entries : ArrayView[AppFsReadDirectoryEntry]
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppFsReadDirectoryResponse with fn from_json(value, path) {
@@ -6143,9 +6347,10 @@ pub impl FromJson for AppFsReadDirectoryResponse with fn from_json(value, path) 
 }
 
 ///|
+#derive(Debug)
 pub struct AppFsWatchResponse {
   path : String
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppFsWatchResponse with fn from_json(value, path) {
@@ -6156,9 +6361,10 @@ pub impl FromJson for AppFsWatchResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppSkillsConfigWriteResponse {
   effective_enabled : Bool
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppSkillsConfigWriteResponse with fn from_json(
@@ -6177,10 +6383,11 @@ pub impl FromJson for AppSkillsConfigWriteResponse with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub struct AppPluginInstallResponse {
   auth_policy : AppPluginAuthPolicy
   apps_needing_auth : ArrayView[AppSummary]
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppPluginInstallResponse with fn from_json(value, path) {
@@ -6198,10 +6405,11 @@ pub impl FromJson for AppPluginInstallResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppReviewStartResponse {
   turn : AppTurn
   review_thread_id : String
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppReviewStartResponse with fn from_json(value, path) {
@@ -6213,13 +6421,14 @@ pub impl FromJson for AppReviewStartResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppExperimentalFeatureStage {
   AppFeatureBeta
   AppFeatureUnderDevelopment
   AppFeatureStable
   AppFeatureDeprecated
   AppFeatureRemoved
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppExperimentalFeatureStage with fn from_json(value, path) {
@@ -6234,6 +6443,7 @@ pub impl FromJson for AppExperimentalFeatureStage with fn from_json(value, path)
 }
 
 ///|
+#derive(Debug)
 pub struct AppExperimentalFeature {
   name : String
   stage : AppExperimentalFeatureStage
@@ -6242,7 +6452,7 @@ pub struct AppExperimentalFeature {
   announcement : String?
   enabled : Bool
   default_enabled : Bool
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppExperimentalFeature with fn from_json(value, path) {
@@ -6274,10 +6484,11 @@ pub impl FromJson for AppExperimentalFeature with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppExperimentalFeatureListResponse {
   data : ArrayView[AppExperimentalFeature]
   next_cursor : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppExperimentalFeatureListResponse with fn from_json(
@@ -6294,9 +6505,10 @@ pub impl FromJson for AppExperimentalFeatureListResponse with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub struct AppExperimentalFeatureEnablementSetResponse {
   enablement : Map[String, Bool]
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppExperimentalFeatureEnablementSetResponse with fn from_json(
@@ -6312,9 +6524,10 @@ pub impl FromJson for AppExperimentalFeatureEnablementSetResponse with fn from_j
 }
 
 ///|
+#derive(Debug)
 pub struct AppMcpServerOauthLoginResponse {
   authorization_url : String
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpServerOauthLoginResponse with fn from_json(
@@ -6328,12 +6541,13 @@ pub impl FromJson for AppMcpServerOauthLoginResponse with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub enum AppMcpAuthStatus {
   AppMcpUnsupported
   AppMcpNotLoggedIn
   AppMcpBearerToken
   AppMcpOAuth
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpAuthStatus with fn from_json(value, path) {
@@ -6347,15 +6561,17 @@ pub impl FromJson for AppMcpAuthStatus with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppMcpServerStatus {
   name : String
   tools : Map[String, AppMcpTool]
   resources : ArrayView[AppMcpResource]
   resource_templates : ArrayView[AppMcpResourceTemplate]
   auth_status : AppMcpAuthStatus
-} derive(Debug)
+}
 
 ///|
+#derive(Debug)
 pub struct AppMcpTool {
   name : String
   title : String?
@@ -6365,7 +6581,7 @@ pub struct AppMcpTool {
   annotations : Json?
   icons : ArrayView[Json]?
   meta : Json?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpTool with fn from_json(value, path) {
@@ -6399,6 +6615,7 @@ pub impl FromJson for AppMcpTool with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppMcpResource {
   annotations : Json?
   description : String?
@@ -6409,7 +6626,7 @@ pub struct AppMcpResource {
   uri : String
   icons : ArrayView[Json]?
   meta : Json?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpResource with fn from_json(value, path) {
@@ -6445,6 +6662,7 @@ pub impl FromJson for AppMcpResource with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppMcpResourceTemplate {
   annotations : Json?
   uri_template : String
@@ -6452,7 +6670,7 @@ pub struct AppMcpResourceTemplate {
   title : String?
   description : String?
   mime_type : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpResourceTemplate with fn from_json(value, path) {
@@ -6504,10 +6722,11 @@ pub impl FromJson for AppMcpServerStatus with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppMcpServerStatusListResponse {
   data : ArrayView[AppMcpServerStatus]
   next_cursor : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpServerStatusListResponse with fn from_json(
@@ -6524,25 +6743,27 @@ pub impl FromJson for AppMcpServerStatusListResponse with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub struct AppMcpServerResourceReadResponse {
   contents : ArrayView[AppMcpResourceContent]
-} derive(Debug)
+}
 
 ///|
+#derive(Debug)
 pub enum AppMcpResourceContent {
   AppMcpTextResourceContent(
     uri~ : String,
     mime_type~ : String?,
     text~ : String,
-    meta~ : Json?
+    meta~ : Json?,
   )
   AppMcpBlobResourceContent(
     uri~ : String,
     mime_type~ : String?,
     blob~ : String,
-    meta~ : Json?
+    meta~ : Json?,
   )
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpResourceContent with fn from_json(value, path) {
@@ -6589,12 +6810,13 @@ pub impl FromJson for AppMcpServerResourceReadResponse with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub struct AppMcpServerToolCallResponse {
   content : ArrayView[Json]
   structured_content : Json?
   is_error : Bool?
   meta : Json?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpServerToolCallResponse with fn from_json(
@@ -6620,9 +6842,10 @@ pub impl FromJson for AppMcpServerToolCallResponse with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub struct AppWindowsSandboxSetupStartResponse {
   started : Bool
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppWindowsSandboxSetupStartResponse with fn from_json(
@@ -6638,16 +6861,17 @@ pub impl FromJson for AppWindowsSandboxSetupStartResponse with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub enum AppAccountLoginStartResponse {
   AppAccountLoginApiKey
   AppAccountLoginChatGPT(login_id~ : String, auth_url~ : String)
   AppAccountLoginChatGPTDeviceCode(
     login_id~ : String,
     verification_url~ : String,
-    user_code~ : String
+    user_code~ : String,
   )
   AppAccountLoginChatGPTAuthTokens
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppAccountLoginStartResponse with fn from_json(
@@ -6677,10 +6901,11 @@ pub impl FromJson for AppAccountLoginStartResponse with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub enum AppCancelLoginAccountStatus {
   AppCancelLoginCanceled
   AppCancelLoginNotFound
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppCancelLoginAccountStatus with fn from_json(value, path) {
@@ -6692,9 +6917,10 @@ pub impl FromJson for AppCancelLoginAccountStatus with fn from_json(value, path)
 }
 
 ///|
+#derive(Debug)
 pub struct AppAccountLoginCancelResponse {
   status : AppCancelLoginAccountStatus
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppAccountLoginCancelResponse with fn from_json(
@@ -6708,6 +6934,7 @@ pub impl FromJson for AppAccountLoginCancelResponse with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub struct AppRateLimitSnapshot {
   limit_id : String?
   limit_name : String?
@@ -6717,14 +6944,15 @@ pub struct AppRateLimitSnapshot {
   plan_type : AppPlanType?
   rate_limit_reached_type : AppRateLimitReachedType?
   priv raw : Json
-} derive(Debug)
+}
 
 ///|
+#derive(Debug)
 pub struct AppRateLimitWindow {
   used_percent : Int32
   window_duration_mins : Int64?
   resets_at : Int64?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppRateLimitWindow with fn from_json(value, path) {
@@ -6748,11 +6976,12 @@ pub impl FromJson for AppRateLimitWindow with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppCreditsSnapshot {
   has_credits : Bool
   unlimited : Bool
   balance : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppCreditsSnapshot with fn from_json(value, path) {
@@ -6773,6 +7002,7 @@ pub impl FromJson for AppCreditsSnapshot with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppPlanType {
   AppPlanFree
   AppPlanGo
@@ -6786,7 +7016,7 @@ pub enum AppPlanType {
   AppPlanEnterprise
   AppPlanEdu
   AppPlanUnknown
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppPlanType with fn from_json(value, path) {
@@ -6809,13 +7039,14 @@ pub impl FromJson for AppPlanType with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppRateLimitReachedType {
   AppRateLimitReached
   AppWorkspaceOwnerCreditsDepleted
   AppWorkspaceMemberCreditsDepleted
   AppWorkspaceOwnerUsageLimitReached
   AppWorkspaceMemberUsageLimitReached
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppRateLimitReachedType with fn from_json(value, path) {
@@ -6878,10 +7109,11 @@ pub impl FromJson for AppRateLimitSnapshot with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppAccountRateLimitsReadResponse {
   rate_limits : AppRateLimitSnapshot
   rate_limits_by_limit_id : Map[String, AppRateLimitSnapshot]?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppAccountRateLimitsReadResponse with fn from_json(
@@ -6907,10 +7139,11 @@ pub impl FromJson for AppAccountRateLimitsReadResponse with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub enum AppAddCreditsNudgeEmailStatus {
   AppAddCreditsNudgeSent
   AppAddCreditsNudgeCooldownActive
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppAddCreditsNudgeEmailStatus with fn from_json(
@@ -6925,9 +7158,10 @@ pub impl FromJson for AppAddCreditsNudgeEmailStatus with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub struct AppAccountSendAddCreditsNudgeEmailResponse {
   status : AppAddCreditsNudgeEmailStatus
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppAccountSendAddCreditsNudgeEmailResponse with fn from_json(
@@ -6943,9 +7177,10 @@ pub impl FromJson for AppAccountSendAddCreditsNudgeEmailResponse with fn from_js
 }
 
 ///|
+#derive(Debug)
 pub struct AppFeedbackUploadResponse {
   thread_id : String
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppFeedbackUploadResponse with fn from_json(value, path) {
@@ -6956,11 +7191,12 @@ pub impl FromJson for AppFeedbackUploadResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppCommandExecResponse {
   exit_code : Int32
   stdout : String
   stderr : String
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppCommandExecResponse with fn from_json(value, path) {
@@ -6977,9 +7213,10 @@ pub impl FromJson for AppCommandExecResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppExternalAgentConfigDetectResponse {
   items : ArrayView[AppExternalAgentConfigMigrationItem]
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppExternalAgentConfigMigrationItem with fn from_json(
@@ -7023,10 +7260,11 @@ pub impl FromJson for AppExternalAgentConfigDetectResponse with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub enum AppConfigWriteStatus {
   AppConfigWriteOk
   AppConfigWriteOkOverridden
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppConfigWriteStatus with fn from_json(value, path) {
@@ -7038,17 +7276,19 @@ pub impl FromJson for AppConfigWriteStatus with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppConfigOverriddenMetadata {
   message : String
   overriding_layer : AppConfigLayerMetadata
   effective_value : Json
-} derive(Debug)
+}
 
 ///|
+#derive(Debug)
 pub struct AppConfigLayerMetadata {
   name : AppConfigLayerSource
   version : String
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppConfigLayerMetadata with fn from_json(value, path) {
@@ -7059,6 +7299,7 @@ pub impl FromJson for AppConfigLayerMetadata with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppConfigLayerSource {
   AppConfigLayerMdm(domain~ : String, key~ : String)
   AppConfigLayerSystem(file~ : String)
@@ -7067,7 +7308,7 @@ pub enum AppConfigLayerSource {
   AppConfigLayerSessionFlags
   AppConfigLayerLegacyManagedConfigTomlFromFile(file~ : String)
   AppConfigLayerLegacyManagedConfigTomlFromMdm
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppConfigLayerSource with fn from_json(value, path) {
@@ -7117,12 +7358,13 @@ pub impl FromJson for AppConfigOverriddenMetadata with fn from_json(value, path)
 }
 
 ///|
+#derive(Debug)
 pub struct AppConfigValueWriteResponse {
   status : AppConfigWriteStatus
   version : String
   file_path : String
   overridden_metadata : AppConfigOverriddenMetadata?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppConfigValueWriteResponse with fn from_json(value, path) {
@@ -7149,12 +7391,13 @@ pub impl FromJson for AppConfigValueWriteResponse with fn from_json(value, path)
 }
 
 ///|
+#derive(Debug)
 pub struct AppConfigBatchWriteResponse {
   status : AppConfigWriteStatus
   version : String
   file_path : String
   overridden_metadata : AppConfigOverriddenMetadata?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppConfigBatchWriteResponse with fn from_json(value, path) {
@@ -7181,11 +7424,13 @@ pub impl FromJson for AppConfigBatchWriteResponse with fn from_json(value, path)
 }
 
 ///|
+#derive(Debug)
 pub struct AppConfigRequirementsReadResponse {
   requirements : AppConfigRequirements?
-} derive(Debug)
+}
 
 ///|
+#derive(Debug)
 pub struct AppConfigRequirements {
   allowed_approval_policies : ArrayView[AppApprovalPolicy]?
   allowed_sandbox_modes : ArrayView[SandboxMode]?
@@ -7193,7 +7438,7 @@ pub struct AppConfigRequirements {
   allow_managed_hooks_only : Bool?
   feature_requirements : Map[String, Bool]?
   enforce_residency : AppResidencyRequirement?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppConfigRequirements with fn from_json(value, path) {
@@ -7245,11 +7490,12 @@ pub impl FromJson for AppConfigRequirements with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppWebSearchMode {
   AppWebSearchDisabled
   AppWebSearchCached
   AppWebSearchLive
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppWebSearchMode with fn from_json(value, path) {
@@ -7262,9 +7508,10 @@ pub impl FromJson for AppWebSearchMode with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppResidencyRequirement {
   AppResidencyUs
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppResidencyRequirement with fn from_json(value, path) {
@@ -7292,11 +7539,12 @@ pub impl FromJson for AppConfigRequirementsReadResponse with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub enum AppAccount {
   AppAccountApiKey
   AppAccountChatGPT(email~ : String, plan_type~ : AppPlanType)
   AppAccountAmazonBedrock
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppAccount with fn from_json(value, path) {
@@ -7318,10 +7566,11 @@ pub impl FromJson for AppAccount with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppAccountReadResponse {
   account : AppAccount?
   requires_openai_auth : Bool
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppAccountReadResponse with fn from_json(value, path) {
@@ -7342,11 +7591,12 @@ pub impl FromJson for AppAccountReadResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppConversationGitInfo {
   sha : String?
   branch : String?
   origin_url : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppConversationGitInfo with fn from_json(value, path) {
@@ -7362,10 +7612,11 @@ pub impl FromJson for AppConversationGitInfo with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppFuzzyFileSearchMatchType {
   AppFuzzyFile
   AppFuzzyDirectory
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppFuzzyFileSearchMatchType with fn from_json(value, path) {
@@ -7377,6 +7628,7 @@ pub impl FromJson for AppFuzzyFileSearchMatchType with fn from_json(value, path)
 }
 
 ///|
+#derive(Debug)
 pub struct AppFuzzyFileSearchResult {
   root : String
   path : String
@@ -7384,7 +7636,7 @@ pub struct AppFuzzyFileSearchResult {
   file_name : String
   score : UInt32
   indices : ArrayView[UInt32]?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppFuzzyFileSearchResult with fn from_json(value, path) {
@@ -7433,9 +7685,10 @@ pub impl FromJson for AppFuzzyFileSearchResult with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppFuzzyFileSearchResponse {
   files : ArrayView[AppFuzzyFileSearchResult]
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppFuzzyFileSearchResponse with fn from_json(value, path) {
@@ -8075,6 +8328,7 @@ fn app_server_request(
 
 ///|
 /// App-server event. This is intentionally broader than the existing exec `Event`.
+#derive(Debug)
 pub enum AppServerEvent {
   /// Notification not modeled by a typed variant, or a known notification
   /// whose newer payload could not be decoded by the typed representation.
@@ -8089,33 +8343,33 @@ pub enum AppServerEvent {
   AppThreadGoalUpdated(
     thread_id~ : String,
     turn_id~ : String?,
-    goal~ : AppThreadGoal
+    goal~ : AppThreadGoal,
   )
   AppThreadGoalCleared(thread_id~ : String)
   AppTurnStarted(thread_id~ : String, turn~ : AppTurn)
   AppHookStarted(
     thread_id~ : String,
     turn_id~ : String?,
-    run~ : AppHookRunSummary
+    run~ : AppHookRunSummary,
   )
   AppTurnCompleted(thread_id~ : String, turn~ : AppTurn)
   AppHookCompleted(
     thread_id~ : String,
     turn_id~ : String?,
-    run~ : AppHookRunSummary
+    run~ : AppHookRunSummary,
   )
   AppTurnDiffUpdated(thread_id~ : String, turn_id~ : String, diff~ : String)
   AppTurnPlanUpdated(
     thread_id~ : String,
     turn_id~ : String,
     explanation~ : String?,
-    plan~ : ArrayView[AppTurnPlanStep]
+    plan~ : ArrayView[AppTurnPlanStep],
   )
   AppTurnError(
     thread_id~ : String,
     turn_id~ : String,
     error~ : AppTurnError,
-    will_retry~ : Bool
+    will_retry~ : Bool,
   )
   AppItemStarted(AppThreadItemEvent)
   AppItemGuardianApprovalReviewStarted(
@@ -8125,7 +8379,7 @@ pub enum AppServerEvent {
     review_id~ : String,
     target_item_id~ : String?,
     review~ : AppGuardianApprovalReview,
-    action~ : AppGuardianApprovalReviewAction
+    action~ : AppGuardianApprovalReviewAction,
   )
   AppItemGuardianApprovalReviewCompleted(
     thread_id~ : String,
@@ -8136,73 +8390,73 @@ pub enum AppServerEvent {
     target_item_id~ : String?,
     decision_source~ : AppAutoReviewDecisionSource,
     review~ : AppGuardianApprovalReview,
-    action~ : AppGuardianApprovalReviewAction
+    action~ : AppGuardianApprovalReviewAction,
   )
   AppItemCompleted(AppThreadItemEvent)
   AppRawResponseItemCompleted(
     thread_id~ : String,
     turn_id~ : String,
-    item~ : AppResponseItem
+    item~ : AppResponseItem,
   )
   AppAgentMessageDelta(
     thread_id~ : String,
     turn_id~ : String,
     item_id~ : String,
-    delta~ : String
+    delta~ : String,
   )
   AppPlanDelta(
     thread_id~ : String,
     turn_id~ : String,
     item_id~ : String,
-    delta~ : String
+    delta~ : String,
   )
   AppCommandExecOutputDelta(
     process_id~ : String,
     stream~ : AppOutputStream,
     delta_base64~ : String,
-    cap_reached~ : Bool
+    cap_reached~ : Bool,
   )
   AppCommandExecutionOutputDelta(
     thread_id~ : String,
     turn_id~ : String,
     item_id~ : String,
-    delta~ : String
+    delta~ : String,
   )
   AppTerminalInteraction(
     thread_id~ : String,
     turn_id~ : String,
     item_id~ : String,
     process_id~ : String,
-    stdin~ : String
+    stdin~ : String,
   )
   AppFileChangeOutputDelta(
     thread_id~ : String,
     turn_id~ : String,
     item_id~ : String,
-    delta~ : String
+    delta~ : String,
   )
   AppFileChangePatchUpdated(
     thread_id~ : String,
     turn_id~ : String,
     item_id~ : String,
-    changes~ : ArrayView[AppThreadFileUpdateChange]
+    changes~ : ArrayView[AppThreadFileUpdateChange],
   )
   AppServerRequestResolved(thread_id~ : String, request_id~ : AppRequestId)
   AppMcpToolCallProgress(
     thread_id~ : String,
     turn_id~ : String,
     item_id~ : String,
-    message~ : String
+    message~ : String,
   )
   AppMcpServerOauthLoginCompleted(
     name~ : String,
     success~ : Bool,
-    error~ : String?
+    error~ : String?,
   )
   AppMcpServerStatusUpdated(
     name~ : String,
     status~ : AppMcpServerStartupState,
-    error~ : String?
+    error~ : String?,
   )
   AppAccountUpdated(auth_mode~ : AppAuthMode?, plan_type~ : AppPlanType?)
   AppAccountRateLimitsUpdated(rate_limits~ : AppRateLimitSnapshot)
@@ -8210,7 +8464,7 @@ pub enum AppServerEvent {
   AppRemoteControlStatusChanged(
     status~ : AppRemoteControlConnectionStatus,
     installation_id~ : String,
-    environment_id~ : String?
+    environment_id~ : String?,
   )
   AppExternalAgentConfigImportCompleted
   AppFsChanged(watch_id~ : String, changed_paths~ : ArrayView[String])
@@ -8218,7 +8472,7 @@ pub enum AppServerEvent {
   AppFuzzyFileSearchSessionUpdated(
     session_id~ : String,
     query~ : String,
-    files~ : ArrayView[AppFuzzyFileSearchResult]
+    files~ : ArrayView[AppFuzzyFileSearchResult],
   )
   AppFuzzyFileSearchSessionCompleted(session_id~ : String)
   AppReasoningSummaryTextDelta(
@@ -8226,47 +8480,47 @@ pub enum AppServerEvent {
     turn_id~ : String,
     item_id~ : String,
     delta~ : String,
-    summary_index~ : Int64
+    summary_index~ : Int64,
   )
   AppReasoningSummaryPartAdded(
     thread_id~ : String,
     turn_id~ : String,
     item_id~ : String,
-    summary_index~ : Int64
+    summary_index~ : Int64,
   )
   AppReasoningTextDelta(
     thread_id~ : String,
     turn_id~ : String,
     item_id~ : String,
     delta~ : String,
-    content_index~ : Int64
+    content_index~ : Int64,
   )
   AppWindowsWorldWritableWarning(
     sample_paths~ : ArrayView[String],
     extra_count~ : UInt64,
-    failed_scan~ : Bool
+    failed_scan~ : Bool,
   )
   AppWindowsSandboxSetupCompleted(
     mode~ : AppWindowsSandboxSetupMode,
     success~ : Bool,
-    error~ : String?
+    error~ : String?,
   )
   AppAccountLoginCompleted(
     login_id~ : String?,
     success~ : Bool,
-    error~ : String?
+    error~ : String?,
   )
   AppModelRerouted(
     thread_id~ : String,
     turn_id~ : String,
     from_model~ : String,
     to_model~ : String,
-    reason~ : AppModelRerouteReason
+    reason~ : AppModelRerouteReason,
   )
   AppModelVerification(
     thread_id~ : String,
     turn_id~ : String,
-    verifications~ : ArrayView[AppModelVerification]
+    verifications~ : ArrayView[AppModelVerification],
   )
   AppWarning(thread_id~ : String?, message~ : String)
   AppGuardianWarning(thread_id~ : String, message~ : String)
@@ -8275,43 +8529,44 @@ pub enum AppServerEvent {
     summary~ : String,
     details~ : String?,
     path~ : String?,
-    range~ : AppTextRange?
+    range~ : AppTextRange?,
   )
   AppThreadTokenUsageUpdated(
     thread_id~ : String,
     turn_id~ : String,
-    token_usage~ : AppThreadTokenUsage
+    token_usage~ : AppThreadTokenUsage,
   )
   AppThreadRealtimeStarted(
     thread_id~ : String,
     realtime_session_id~ : String?,
-    version~ : AppRealtimeConversationVersion
+    version~ : AppRealtimeConversationVersion,
   )
   AppThreadRealtimeItemAdded(thread_id~ : String, item~ : Json)
   AppThreadRealtimeTranscriptDelta(
     thread_id~ : String,
     role~ : String,
-    delta~ : String
+    delta~ : String,
   )
   AppThreadRealtimeTranscriptDone(
     thread_id~ : String,
     role~ : String,
-    text~ : String
+    text~ : String,
   )
   AppThreadRealtimeOutputAudioDelta(
     thread_id~ : String,
-    audio~ : AppThreadRealtimeAudioChunk
+    audio~ : AppThreadRealtimeAudioChunk,
   )
   AppThreadRealtimeSdp(thread_id~ : String, sdp~ : String)
   AppThreadRealtimeError(thread_id~ : String, message~ : String)
   AppThreadRealtimeClosed(thread_id~ : String, reason~ : String?)
-} derive(Debug)
+}
 
 ///|
+#derive(Debug)
 pub enum AppOutputStream {
   AppStdout
   AppStderr
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppOutputStream with fn from_json(value, path) {
@@ -8323,12 +8578,13 @@ pub impl FromJson for AppOutputStream with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppMcpServerStartupState {
   AppMcpServerStarting
   AppMcpServerReady
   AppMcpServerFailed
   AppMcpServerCancelled
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpServerStartupState with fn from_json(value, path) {
@@ -8342,12 +8598,13 @@ pub impl FromJson for AppMcpServerStartupState with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppAuthMode {
   AppAuthApiKey
   AppAuthChatGPT
   AppAuthChatGPTAuthTokens
   AppAuthAgentIdentity
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppAuthMode with fn from_json(value, path) {
@@ -8428,7 +8685,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "turnId"? : turn_id,
             "goal": goal,
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError((path, "expected thread/goal/updated params"))
       }
@@ -8459,7 +8716,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
     "hook/started" => {
       guard params
         is Some(
-          { "threadId": String(thread_id), "turnId"? : turn_id, "run": run, .. }
+          { "threadId": String(thread_id), "turnId"? : turn_id, "run": run, .. },
         ) else {
         raise JsonDecodeError((path, "expected hook/started params"))
       }
@@ -8484,7 +8741,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
     "hook/completed" => {
       guard params
         is Some(
-          { "threadId": String(thread_id), "turnId"? : turn_id, "run": run, .. }
+          { "threadId": String(thread_id), "turnId"? : turn_id, "run": run, .. },
         ) else {
         raise JsonDecodeError((path, "expected hook/completed params"))
       }
@@ -8505,7 +8762,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "turnId": String(turn_id),
             "diff": String(diff),
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError((path, "expected turn/diff/updated params"))
       }
@@ -8520,7 +8777,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "explanation"? : explanation,
             "plan": plan,
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError((path, "expected turn/plan/updated params"))
       }
@@ -8543,7 +8800,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "error": error,
             "willRetry": will_retry,
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError((path, "expected error params"))
       }
@@ -8573,7 +8830,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "review": review,
             "action": action,
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError(
           (path, "expected item/autoApprovalReview/started params"),
@@ -8612,7 +8869,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "review": review,
             "action": action,
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError(
           (path, "expected item/autoApprovalReview/completed params"),
@@ -8651,7 +8908,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "turnId": String(turn_id),
             "item": item,
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError(
           (path, "expected rawResponseItem/completed params"),
@@ -8672,7 +8929,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "itemId": String(item_id),
             "delta": String(delta),
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError((path, "expected item/agentMessage/delta params"))
       }
@@ -8687,7 +8944,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "itemId": String(item_id),
             "delta": String(delta),
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError((path, "expected item/plan/delta params"))
       }
@@ -8702,7 +8959,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "deltaBase64": String(delta_base64),
             "capReached": cap_reached,
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError(
           (path, "expected command/exec/outputDelta params"),
@@ -8730,7 +8987,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "itemId": String(item_id),
             "delta": String(delta),
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError(
           (path, "expected item/commandExecution/outputDelta params"),
@@ -8748,7 +9005,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "processId": String(process_id),
             "stdin": String(stdin),
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError(
           (path, "expected item/commandExecution/terminalInteraction params"),
@@ -8771,7 +9028,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "itemId": String(item_id),
             "delta": String(delta),
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError(
           (path, "expected item/fileChange/outputDelta params"),
@@ -8788,7 +9045,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "itemId": String(item_id),
             "changes": changes,
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError(
           (path, "expected item/fileChange/patchUpdated params"),
@@ -8826,7 +9083,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "itemId": String(item_id),
             "message": String(message),
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError(
           (path, "expected item/mcpToolCall/progress params"),
@@ -8837,7 +9094,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
     "mcpServer/oauthLogin/completed" => {
       guard params
         is Some(
-          { "name": String(name), "success": success, "error"? : error, .. }
+          { "name": String(name), "success": success, "error"? : error, .. },
         ) else {
         raise JsonDecodeError(
           (path, "expected mcpServer/oauthLogin/completed params"),
@@ -8855,7 +9112,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
     "mcpServer/startupStatus/updated" => {
       guard params
         is Some(
-          { "name": String(name), "status": status, "error"? : error, .. }
+          { "name": String(name), "status": status, "error"? : error, .. },
         ) else {
         raise JsonDecodeError(
           (path, "expected mcpServer/startupStatus/updated params"),
@@ -8930,7 +9187,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "installationId": String(installation_id),
             "environmentId"? : environment_id,
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError(
           (path, "expected remoteControl/status/changed params"),
@@ -8953,7 +9210,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
     "fs/changed" => {
       guard params
         is Some(
-          { "watchId": String(watch_id), "changedPaths": changed_paths, .. }
+          { "watchId": String(watch_id), "changedPaths": changed_paths, .. },
         ) else {
         raise JsonDecodeError((path, "expected fs/changed params"))
       }
@@ -8968,7 +9225,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
     "thread/compacted" => {
       guard params
         is Some(
-          { "threadId": String(thread_id), "turnId": String(turn_id), .. }
+          { "threadId": String(thread_id), "turnId": String(turn_id), .. },
         ) else {
         raise JsonDecodeError((path, "expected thread/compacted params"))
       }
@@ -8982,7 +9239,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "query": String(query),
             "files": files,
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError(
           (path, "expected fuzzyFileSearch/sessionUpdated params"),
@@ -9015,7 +9272,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "delta": String(delta),
             "summaryIndex": Number(summary_index, ..),
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError(
           (path, "expected item/reasoning/summaryTextDelta params"),
@@ -9038,7 +9295,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "itemId": String(item_id),
             "summaryIndex": Number(summary_index, ..),
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError(
           (path, "expected item/reasoning/summaryPartAdded params"),
@@ -9061,7 +9318,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "delta": String(delta),
             "contentIndex": Number(content_index, ..),
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError(
           (path, "expected item/reasoning/textDelta params"),
@@ -9083,7 +9340,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "extraCount": Number(extra_count, ..),
             "failedScan": failed_scan,
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError(
           (path, "expected windows/worldWritableWarning params"),
@@ -9120,7 +9377,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
     "account/login/completed" => {
       guard params
         is Some(
-          { "loginId"? : login_id, "success": success, "error"? : error, .. }
+          { "loginId"? : login_id, "success": success, "error"? : error, .. },
         ) else {
         raise JsonDecodeError((path, "expected account/login/completed params"))
       }
@@ -9146,7 +9403,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "toModel": String(to_model),
             "reason": reason,
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError((path, "expected model/rerouted params"))
       }
@@ -9169,7 +9426,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "turnId": String(turn_id),
             "verifications": verifications,
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError((path, "expected model/verification params"))
       }
@@ -9198,7 +9455,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
     "guardianWarning" => {
       guard params
         is Some(
-          { "threadId": String(thread_id), "message": String(message), .. }
+          { "threadId": String(thread_id), "message": String(message), .. },
         ) else {
         raise JsonDecodeError((path, "expected guardianWarning params"))
       }
@@ -9226,7 +9483,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "path"? : config_path,
             "range"? : range,
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError((path, "expected configWarning params"))
       }
@@ -9260,7 +9517,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "turnId": String(turn_id),
             "tokenUsage": token_usage,
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError(
           (path, "expected thread/tokenUsage/updated params"),
@@ -9283,7 +9540,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "realtimeSessionId"? : realtime_session_id,
             "version": version,
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError((path, "expected thread/realtime/started params"))
       }
@@ -9315,7 +9572,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "role": String(role),
             "delta": String(delta),
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError(
           (path, "expected thread/realtime/transcript/delta params"),
@@ -9331,7 +9588,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
             "role": String(role),
             "text": String(text),
             ..
-          }
+          },
         ) else {
         raise JsonDecodeError(
           (path, "expected thread/realtime/transcript/done params"),
@@ -9364,7 +9621,7 @@ pub impl FromJson for AppServerEvent with fn from_json(value, path) {
     "thread/realtime/error" => {
       guard params
         is Some(
-          { "threadId": String(thread_id), "message": String(message), .. }
+          { "threadId": String(thread_id), "message": String(message), .. },
         ) else {
         raise JsonDecodeError((path, "expected thread/realtime/error params"))
       }
@@ -9410,6 +9667,7 @@ pub fn AppServerEvent::thread_event(self : AppServerEvent) -> Event? {
 }
 
 ///|
+#derive(Debug)
 pub struct AppThread {
   id : String
   session_id : String
@@ -9436,7 +9694,7 @@ pub struct AppThread {
   name : String?
   turns : ArrayView[AppTurn]
   priv raw : Json
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThread with fn from_json(value, path) {
@@ -9526,6 +9784,7 @@ pub impl FromJson for AppThread with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppSessionSource {
   AppSessionCli
   AppSessionVsCode
@@ -9534,7 +9793,7 @@ pub enum AppSessionSource {
   AppSessionCustom(String)
   AppSessionSubAgent(AppSubAgentSource)
   AppSessionUnknown
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppSessionSource with fn from_json(value, path) {
@@ -9553,6 +9812,7 @@ pub impl FromJson for AppSessionSource with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppSubAgentSource {
   AppSubAgentReview
   AppSubAgentCompact
@@ -9561,11 +9821,11 @@ pub enum AppSubAgentSource {
     depth~ : Int32,
     agent_path~ : String?,
     agent_nickname~ : String?,
-    agent_role~ : String?
+    agent_role~ : String?,
   )
   AppSubAgentMemoryConsolidation
   AppSubAgentOther(String)
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppSubAgentSource with fn from_json(value, path) {
@@ -9606,10 +9866,11 @@ pub impl FromJson for AppSubAgentSource with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppThreadActiveFlag {
   AppThreadWaitingOnApproval
   AppThreadWaitingOnUserInput
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadActiveFlag with fn from_json(value, path) {
@@ -9621,12 +9882,13 @@ pub impl FromJson for AppThreadActiveFlag with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppThreadStatus {
   ThreadNotLoaded
   ThreadIdle
   ThreadSystemError
   ThreadActive(active_flags~ : ArrayView[AppThreadActiveFlag])
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadStatus with fn from_json(value, path) {
@@ -9646,6 +9908,7 @@ pub impl FromJson for AppThreadStatus with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppTurn {
   id : String
   items : ArrayView[AppThreadItem]
@@ -9655,7 +9918,7 @@ pub struct AppTurn {
   completed_at : Int64?
   duration_ms : Int64?
   priv raw : Json
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppTurn with fn from_json(value, path) {
@@ -9689,10 +9952,11 @@ pub impl FromJson for AppTurn with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppByteRange {
   start : UInt64
   end : UInt64
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppByteRange with fn from_json(value, path) {
@@ -9708,10 +9972,11 @@ pub impl ToJson for AppByteRange with fn to_json(range) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppTextElement {
   byte_range : AppByteRange
   placeholder : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppTextElement with fn from_json(value, path) {
@@ -9732,6 +9997,7 @@ pub impl ToJson for AppTextElement with fn to_json(element) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppThreadUserInput {
   AppThreadInputText(text~ : String, text_elements~ : ArrayView[AppTextElement])
   AppThreadInputImage(url~ : String, detail~ : AppImageDetail?)
@@ -9740,7 +10006,7 @@ pub enum AppThreadUserInput {
   AppThreadInputLocalAudio(path~ : String)
   AppThreadInputSkill(name~ : String, path~ : String)
   AppThreadInputMention(name~ : String, path~ : String)
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadUserInput with fn from_json(value, path) {
@@ -9817,10 +10083,11 @@ pub impl FromJson for AppThreadUserInput with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppHookPromptFragment {
   text : String
   hook_run_id : String
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppHookPromptFragment with fn from_json(value, path) {
@@ -9831,10 +10098,11 @@ pub impl FromJson for AppHookPromptFragment with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppMessagePhase {
   AppMessageCommentary
   AppMessageFinalAnswer
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMessagePhase with fn from_json(value, path) {
@@ -9846,12 +10114,13 @@ pub impl FromJson for AppMessagePhase with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppMemoryCitationEntry {
   path : String
   line_start : UInt32
   line_end : UInt32
   note : String
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMemoryCitationEntry with fn from_json(value, path) {
@@ -9874,10 +10143,11 @@ pub impl FromJson for AppMemoryCitationEntry with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppMemoryCitation {
   entries : ArrayView[AppMemoryCitationEntry]
   thread_ids : ArrayView[String]
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMemoryCitation with fn from_json(value, path) {
@@ -9891,12 +10161,13 @@ pub impl FromJson for AppMemoryCitation with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppThreadCommandExecutionSource {
   AppThreadCommandSourceAgent
   AppThreadCommandSourceUserShell
   AppThreadCommandSourceUnifiedExecStartup
   AppThreadCommandSourceUnifiedExecInteraction
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadCommandExecutionSource with fn from_json(
@@ -9914,12 +10185,13 @@ pub impl FromJson for AppThreadCommandExecutionSource with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub enum AppThreadCommandExecutionStatus {
   AppThreadCommandInProgress
   AppThreadCommandCompleted
   AppThreadCommandFailed
   AppThreadCommandDeclined
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadCommandExecutionStatus with fn from_json(
@@ -9936,11 +10208,12 @@ pub impl FromJson for AppThreadCommandExecutionStatus with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub enum AppThreadPatchChangeKind {
   AppThreadPatchAdd
   AppThreadPatchDelete
   AppThreadPatchUpdate(move_path~ : String?)
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadPatchChangeKind with fn from_json(value, path) {
@@ -9956,11 +10229,12 @@ pub impl FromJson for AppThreadPatchChangeKind with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppThreadFileUpdateChange {
   path : String
   kind : AppThreadPatchChangeKind
   diff : String
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadFileUpdateChange with fn from_json(value, path) {
@@ -9976,12 +10250,13 @@ pub impl FromJson for AppThreadFileUpdateChange with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppThreadPatchApplyStatus {
   AppThreadPatchInProgress
   AppThreadPatchCompleted
   AppThreadPatchFailed
   AppThreadPatchDeclined
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadPatchApplyStatus with fn from_json(value, path) {
@@ -9995,11 +10270,12 @@ pub impl FromJson for AppThreadPatchApplyStatus with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppThreadMcpToolCallStatus {
   AppThreadMcpInProgress
   AppThreadMcpCompleted
   AppThreadMcpFailed
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadMcpToolCallStatus with fn from_json(value, path) {
@@ -10012,11 +10288,12 @@ pub impl FromJson for AppThreadMcpToolCallStatus with fn from_json(value, path) 
 }
 
 ///|
+#derive(Debug)
 pub struct AppThreadMcpToolCallResult {
   content : ArrayView[Json]
   structured_content : Json?
   meta : Json?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadMcpToolCallResult with fn from_json(value, path) {
@@ -10037,9 +10314,10 @@ pub impl FromJson for AppThreadMcpToolCallResult with fn from_json(value, path) 
 }
 
 ///|
+#derive(Debug)
 pub struct AppThreadMcpToolCallError {
   message : String
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadMcpToolCallError with fn from_json(value, path) {
@@ -10050,11 +10328,12 @@ pub impl FromJson for AppThreadMcpToolCallError with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppThreadDynamicToolCallStatus {
   AppThreadDynamicInProgress
   AppThreadDynamicCompleted
   AppThreadDynamicFailed
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadDynamicToolCallStatus with fn from_json(
@@ -10070,10 +10349,11 @@ pub impl FromJson for AppThreadDynamicToolCallStatus with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppDynamicToolCallOutputContentItem {
   AppDynamicToolCallOutputText(text~ : String)
   AppDynamicToolCallOutputImage(image_url~ : String)
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppDynamicToolCallOutputContentItem with fn from_json(
@@ -10099,13 +10379,14 @@ pub impl ToJson for AppDynamicToolCallOutputContentItem with fn to_json(item) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppThreadCollabAgentTool {
   AppThreadCollabSpawnAgent
   AppThreadCollabSendInput
   AppThreadCollabResumeAgent
   AppThreadCollabWait
   AppThreadCollabCloseAgent
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadCollabAgentTool with fn from_json(value, path) {
@@ -10120,11 +10401,12 @@ pub impl FromJson for AppThreadCollabAgentTool with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppThreadCollabAgentToolCallStatus {
   AppThreadCollabInProgress
   AppThreadCollabCompleted
   AppThreadCollabFailed
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadCollabAgentToolCallStatus with fn from_json(
@@ -10140,6 +10422,7 @@ pub impl FromJson for AppThreadCollabAgentToolCallStatus with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub enum AppThreadCollabAgentStatus {
   AppThreadCollabAgentPendingInit
   AppThreadCollabAgentRunning
@@ -10148,7 +10431,7 @@ pub enum AppThreadCollabAgentStatus {
   AppThreadCollabAgentErrored
   AppThreadCollabAgentShutdown
   AppThreadCollabAgentNotFound
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadCollabAgentStatus with fn from_json(value, path) {
@@ -10165,10 +10448,11 @@ pub impl FromJson for AppThreadCollabAgentStatus with fn from_json(value, path) 
 }
 
 ///|
+#derive(Debug)
 pub struct AppThreadCollabAgentState {
   status : AppThreadCollabAgentStatus
   message : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadCollabAgentState with fn from_json(value, path) {
@@ -10182,12 +10466,13 @@ pub impl FromJson for AppThreadCollabAgentState with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppWebSearchAction {
   AppWebSearchActionSearch(query~ : String?, queries~ : ArrayView[String]?)
   AppWebSearchActionOpenPage(url~ : String?)
   AppWebSearchActionFindInPage(url~ : String?, pattern~ : String?)
   AppWebSearchActionOther
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppWebSearchAction with fn from_json(value, path) {
@@ -10229,26 +10514,27 @@ pub impl FromJson for AppWebSearchAction with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppThreadItem {
   AppThreadUserMessageItem(
     id~ : String,
-    content~ : ArrayView[AppThreadUserInput]
+    content~ : ArrayView[AppThreadUserInput],
   )
   AppThreadHookPromptItem(
     id~ : String,
-    fragments~ : ArrayView[AppHookPromptFragment]
+    fragments~ : ArrayView[AppHookPromptFragment],
   )
   AppThreadAgentMessageItem(
     id~ : String,
     text~ : String,
     phase~ : AppMessagePhase?,
-    memory_citation~ : AppMemoryCitation?
+    memory_citation~ : AppMemoryCitation?,
   )
   AppThreadPlanItem(id~ : String, text~ : String)
   AppThreadReasoningItem(
     id~ : String,
     summary~ : ArrayView[String],
-    content~ : ArrayView[String]
+    content~ : ArrayView[String],
   )
   AppThreadCommandExecutionItem(
     id~ : String,
@@ -10260,12 +10546,12 @@ pub enum AppThreadItem {
     command_actions~ : ArrayView[AppCommandAction],
     aggregated_output~ : String?,
     exit_code~ : Int32?,
-    duration_ms~ : Int64?
+    duration_ms~ : Int64?,
   )
   AppThreadFileChangeItem(
     id~ : String,
     changes~ : ArrayView[AppThreadFileUpdateChange],
-    status~ : AppThreadPatchApplyStatus
+    status~ : AppThreadPatchApplyStatus,
   )
   AppThreadMcpToolCallItem(
     id~ : String,
@@ -10276,7 +10562,7 @@ pub enum AppThreadItem {
     mcp_app_resource_uri~ : String?,
     result~ : AppThreadMcpToolCallResult?,
     error~ : AppThreadMcpToolCallError?,
-    duration_ms~ : Int64?
+    duration_ms~ : Int64?,
   )
   AppThreadDynamicToolCallItem(
     id~ : String,
@@ -10286,7 +10572,7 @@ pub enum AppThreadItem {
     status~ : AppThreadDynamicToolCallStatus,
     content_items~ : ArrayView[AppDynamicToolCallOutputContentItem]?,
     success~ : Bool?,
-    duration_ms~ : Int64?
+    duration_ms~ : Int64?,
   )
   AppThreadCollabAgentToolCallItem(
     id~ : String,
@@ -10297,12 +10583,12 @@ pub enum AppThreadItem {
     prompt~ : String?,
     model~ : String?,
     reasoning_effort~ : AppReasoningEffort?,
-    agents_states~ : Map[String, AppThreadCollabAgentState]
+    agents_states~ : Map[String, AppThreadCollabAgentState],
   )
   AppThreadWebSearchItem(
     id~ : String,
     query~ : String,
-    action~ : AppWebSearchAction?
+    action~ : AppWebSearchAction?,
   )
   AppThreadImageViewItem(id~ : String, path~ : String)
   AppThreadImageGenerationItem(
@@ -10310,12 +10596,12 @@ pub enum AppThreadItem {
     status~ : String,
     revised_prompt~ : String?,
     result~ : String,
-    saved_path~ : String?
+    saved_path~ : String?,
   )
   AppThreadEnteredReviewModeItem(id~ : String, review~ : String)
   AppThreadExitedReviewModeItem(id~ : String, review~ : String)
   AppThreadContextCompactionItem(id~ : String)
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadItem with fn from_json(value, path) {
@@ -10602,12 +10888,13 @@ pub impl FromJson for AppThreadItem with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug, Eq)
 pub enum AppTurnStatus {
   AppTurnCompletedStatus
   AppTurnInterruptedStatus
   AppTurnFailedStatus
   AppTurnInProgressStatus
-} derive(Debug, Eq)
+}
 
 ///|
 pub impl FromJson for AppTurnStatus with fn from_json(value, path) {
@@ -10621,12 +10908,13 @@ pub impl FromJson for AppTurnStatus with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppTurnError {
   message : String
   codex_error_info : AppCodexErrorInfo?
   additional_details : String?
   priv raw : Json
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppTurnError with fn from_json(value, path) {
@@ -10655,10 +10943,11 @@ pub impl FromJson for AppTurnError with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppNonSteerableTurnKind {
   AppNonSteerableReview
   AppNonSteerableCompact
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppNonSteerableTurnKind with fn from_json(value, path) {
@@ -10670,6 +10959,7 @@ pub impl FromJson for AppNonSteerableTurnKind with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub enum AppCodexErrorInfo {
   AppContextWindowExceeded
   AppUsageLimitExceeded
@@ -10686,7 +10976,7 @@ pub enum AppCodexErrorInfo {
   AppResponseTooManyFailedAttempts(http_status_code~ : Int32?)
   AppActiveTurnNotSteerable(turn_kind~ : AppNonSteerableTurnKind)
   AppCodexOtherError
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppCodexErrorInfo with fn from_json(value, path) {
@@ -10742,6 +11032,7 @@ pub impl FromJson for AppCodexErrorInfo with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppThreadItemEvent {
   thread_id : String
   turn_id : String
@@ -10749,7 +11040,7 @@ pub struct AppThreadItemEvent {
   item : ThreadItem?
   raw_item : Json
   timestamp_ms : Int64
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadItemEvent with fn from_json(value, path) {
@@ -10806,11 +11097,12 @@ pub impl FromJson for AppThreadItemEvent with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppThreadTokenUsage {
   total : AppTokenUsageBreakdown
   last : AppTokenUsageBreakdown
   model_context_window : Int64?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadTokenUsage with fn from_json(value, path) {
@@ -10834,13 +11126,14 @@ pub impl FromJson for AppThreadTokenUsage with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct AppTokenUsageBreakdown {
   total_tokens : Int64
   input_tokens : Int64
   cached_input_tokens : Int64
   output_tokens : Int64
   reasoning_output_tokens : Int64
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppTokenUsageBreakdown with fn from_json(value, path) {

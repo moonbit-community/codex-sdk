@@ -1,7 +1,8 @@
 ///|
+#derive(Show)
 pub suberror AppErrors {
   NeedHelp(String)
-} derive(Show)
+}
 
 ///|
 pub struct Job {
@@ -52,12 +53,12 @@ pub async fn Job::summarize_start(config : Job, idx : Int32) -> SummarizeHandle 
   let pkg_path = extract_pkg_path(file_path, config.project_root)
   if config.verbose {
     let total = config.files.length()
-    @stdio.stdout.write(
+    @stdio.stdout.text.write(
       "info [\{idx + 1}/\{total}] - Summarizing \{pkg_path}\n",
     )
   }
   // Read file content once at setup
-  let content = @fs.read_file(file_path).text() catch { _ => "" }
+  let content = @fs.read_text(file_path) catch { _ => "" }
   SummarizeHandle::{
     file_path,
     pkg_path,
@@ -97,9 +98,10 @@ pub fn SummarizeHandle::prompt(self : SummarizeHandle) -> String {
 }
 
 ///|
+#derive(Show)
 pub suberror SummarizeError {
   EmptyResponse
-} derive(Show)
+}
 
 ///|
 pub fn SummarizeHandle::validate(
@@ -131,7 +133,9 @@ pub async fn SummarizeHandle::error(
   self : SummarizeHandle,
   e : Error,
 ) -> PackageSummary {
-  @stdio.stderr.write("error [\{self.pkg_path}] - Summarize failed: \{e}\n")
+  @stdio.stderr.text.write(
+    "error [\{self.pkg_path}] - Summarize failed: \{e}\n",
+  )
   PackageSummary::{
     pkg_path: self.pkg_path,
     file_path: self.file_path,
@@ -162,11 +166,11 @@ pub async fn Job::plan_start(
   })
   let skipped = summaries.length() - valid_summaries.length()
   if skipped > 0 {
-    @stdio.stdout.write(
+    @stdio.stdout.text.write(
       "Skipping \{skipped} packages that failed to summarize\n",
     )
   }
-  @stdio.stdout.write(
+  @stdio.stdout.text.write(
     "\nPlanning: grouping \{valid_summaries.length()} packages for review...\n",
   )
   PlanHandle::{
@@ -227,10 +231,11 @@ pub fn PlanHandle::prompt(self : PlanHandle) -> String {
 }
 
 ///|
+#derive(Show)
 pub suberror PlanError {
   InvalidJson(String)
   MissingPackages(Array[String])
-} derive(Show)
+}
 
 ///|
 pub fn PlanHandle::validate(
@@ -279,9 +284,11 @@ pub async fn PlanHandle::finish(
   _self : PlanHandle,
   groups : Array[PackageGroup],
 ) -> Array[PackageGroup] {
-  @stdio.stdout.write("Planning complete: \{groups.length()} groups created\n")
+  @stdio.stdout.text.write(
+    "Planning complete: \{groups.length()} groups created\n",
+  )
   for g in groups {
-    @stdio.stdout.write("  - \{g.name}: \{g.packages.length()} packages\n")
+    @stdio.stdout.text.write("  - \{g.name}: \{g.packages.length()} packages\n")
   }
   groups
 }
@@ -291,7 +298,7 @@ pub async fn PlanHandle::error(
   _self : PlanHandle,
   e : Error,
 ) -> Array[PackageGroup] {
-  @stdio.stderr.write("error - Planning failed: \{e}\n")
+  @stdio.stderr.text.write("error - Planning failed: \{e}\n")
   [] // Empty groups means we can't proceed
 }
 
@@ -315,14 +322,14 @@ pub async fn Job::review_start(
   idx : Int32,
   group : PackageGroup,
 ) -> ReviewHandle {
-  @stdio.stdout.write("info [\{idx + 1}] - Reviewing group: \{group.name}\n")
+  @stdio.stdout.text.write(
+    "info [\{idx + 1}] - Reviewing group: \{group.name}\n",
+  )
   // Pre-load content of all packages in the group
   let mut content_sections = ""
   for pkg_path in group.packages {
     let file_path = pkg_path_to_file(pkg_path, config.project_root)
-    let content = @fs.read_file(file_path).text() catch {
-      _ => "(file not found)"
-    }
+    let content = @fs.read_text(file_path) catch { _ => "(file not found)" }
     let section =
       $|
       $|### \{pkg_path}
@@ -380,9 +387,10 @@ pub fn ReviewHandle::prompt(self : ReviewHandle) -> String {
 }
 
 ///|
+#derive(Show)
 pub suberror ReviewError {
   EmptyResponse
-} derive(Show)
+}
 
 ///|
 pub fn ReviewHandle::validate(
@@ -412,7 +420,7 @@ pub async fn ReviewHandle::finish(
   // Save to file
   save_group_review(result, self.config.output_dir) catch {
     e =>
-      @stdio.stderr.write(
+      @stdio.stderr.text.write(
         "warning: Failed to save review for \{self.group.name}: \{e}\n",
       )
   }
@@ -421,7 +429,7 @@ pub async fn ReviewHandle::finish(
 
 ///|
 pub async fn ReviewHandle::error(self : ReviewHandle, e : Error) -> GroupReview {
-  @stdio.stderr.write("error [\{self.group.name}] - Review failed: \{e}\n")
+  @stdio.stderr.text.write("error [\{self.group.name}] - Review failed: \{e}\n")
   GroupReview::{
     group_name: self.group.name,
     packages: self.group.packages,
@@ -441,7 +449,7 @@ pub async fn Job::summarize_results(
   reviews : Array[GroupReview],
 ) -> Unit {
   if reviews.is_empty() {
-    @stdio.stdout.write("No reviews completed.\n")
+    @stdio.stdout.text.write("No reviews completed.\n")
     return
   }
   let successful = reviews.filter(fn(r) { r.success }).length()
@@ -460,11 +468,11 @@ pub async fn Job::summarize_results(
     $|Failed: \{failed.length()}
     $|Output Directory: \{rel_output_dir}
     $|
-  @stdio.stdout.write(summary)
+  @stdio.stdout.text.write(summary)
   if not(failed.is_empty()) {
-    @stdio.stdout.write("\nFailed reviews:\n")
+    @stdio.stdout.text.write("\nFailed reviews:\n")
     for f in failed {
-      @stdio.stdout.write("  - \{f.group_name}: \{f.error}\n")
+      @stdio.stdout.text.write("  - \{f.group_name}: \{f.error}\n")
     }
   }
 }
@@ -577,7 +585,7 @@ async fn save_group_review(review : GroupReview, output_dir : String) -> Unit {
     $|
     $|\{review.review}
     $|
-  @fs.write_file(output_path, @encoding/utf8.encode(content), permission=0o700) catch {
+  @fs.write_text(output_path, content, permission=0o700) catch {
     e => @error.reraise(e)
   }
 }

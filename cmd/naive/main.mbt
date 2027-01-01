@@ -19,8 +19,8 @@ async fn main {
   try {
     let turn = thread.run("Hello? Please remember me : Bob")
     println(turn.final_response)
-    println(turn.items.to_json().stringify())
-    println(turn.usage.to_json().stringify())
+    println(ToJson::to_json(turn.items).stringify())
+    println(ToJson::to_json(turn.usage).stringify())
   } catch {
     e => println(e)
   }
@@ -29,8 +29,8 @@ async fn main {
       let thread = codex.resume_thread(id)
       let turn = thread.run("Hello again? Do you remember who am I?")
       println(turn.final_response)
-      println(turn.items.to_json().stringify())
-      println(turn.usage.to_json().stringify())
+      println(ToJson::to_json(turn.items).stringify())
+      println(ToJson::to_json(turn.usage).stringify())
     } catch {
       e => println(e)
     }

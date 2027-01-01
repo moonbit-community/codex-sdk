@@ -24,11 +24,12 @@ async fn main {
   while true {
     @stdio.stdout.write(b"> ")
     try {
-      guard reader.read_until("\n") is Some(line) else { break }
+      guard reader.text.read_until("\n") is Some(line) else { break }
       if line.trim().is_empty() {
         continue
       }
-      let turn = @async.with_task_group(taskgroup => {
+      let mut turn_opt : @codex.Turn? = None
+      @async.with_task_group(taskgroup => {
         taskgroup.add_defer(() => {
           @async.protect_from_cancel(() => @stdio.stdout.write(b"\r"))
         })
@@ -47,17 +48,19 @@ async fn main {
           },
           no_wait=true,
         )
-        thread.run(line)
+        turn_opt = Some(thread.run(line))
       })
-      @stdio.stdout.write(turn.final_response)
-      @stdio.stdout.write("\n")
+      if turn_opt is Some(turn) {
+        @stdio.stdout.text.write(turn.final_response)
+        @stdio.stdout.text.write("\n")
+      }
     } catch {
-      @io.ReaderClosed => {
-        let line = reader.read_all().text()
+      @io.ReaderError::UnexpectedEof => {
+        let line = reader.text.read_all()
         if !line.trim().is_empty() {
           let turn = thread.run(line)
-          @stdio.stdout.write(turn.final_response)
-          @stdio.stdout.write("\n")
+          @stdio.stdout.text.write(turn.final_response)
+          @stdio.stdout.text.write("\n")
         }
         break
       }

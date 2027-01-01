@@ -1,12 +1,13 @@
 ///|
 /// CLI arguments structure and parsing
+#derive(Default)
 priv struct Arguments {
   mut concurrency : Int32
   mut verbose : Bool
   mut path : String
   mut output : String
   mut prompt : String
-} derive(Default)
+}
 
 ///|
 fn help_message() -> String {
@@ -56,7 +57,7 @@ fn parse_cli_args(cli_args : ArrayView[String]) -> Arguments? raise {
   if args.flags.get("help") is Some(true) {
     return None
   }
-  let arguments = Arguments::default()
+  let arguments : Arguments = Default::default()
   let concurrency = args.options.get("concurrency").unwrap_or("5")
   arguments.concurrency = @string.parse_int(concurrency) catch {
     e => @error.fail_with("Invalid concurrency value", e)

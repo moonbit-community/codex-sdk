@@ -220,7 +220,7 @@ pub async fn prepare_run(
 ///|
 /// Read a task prompt from a file.
 async fn read_prompt_file(path : String) -> String {
-  let content = @fs.read_file(path).text() catch { e => @error.reraise(e) }
+  let content = @fs.read_text(path) catch { e => @error.reraise(e) }
   let prompt = content.trim(char_set=" \t\n\r").to_string()
   if prompt.is_empty() {
     @error.fail("Task file is empty")
@@ -279,11 +279,11 @@ async fn cmd_init(
 
   // Handle help flag
   if parsed_args.flags.get("help") is Some(true) {
-    @stdio.stdout.write(help_message)
+    @stdio.stdout.text.write(help_message)
     return
   }
   let db_path = "\{data_dir}/parallel-fix.db"
-  @stdio.stdout.write(
+  @stdio.stdout.text.write(
     (
       $|Initializing parallel fix workspace...
       $|  Work directory (clones): \{work_dir}
@@ -310,8 +310,8 @@ async fn cmd_init(
   db.exec(schema_sql) catch {
     e => @error.fail_with("Failed to initialize database", e)
   }
-  @stdio.stdout.write("✓ Database initialized\n")
-  @stdio.stdout.write(
+  @stdio.stdout.text.write("✓ Database initialized\n")
+  @stdio.stdout.text.write(
     (
       #|✓ Workspace initialized successfully!
       #|
@@ -357,7 +357,7 @@ async fn cmd_add(
 
   // Handle help flag
   if parsed_args.flags.get("help") is Some(true) {
-    @stdio.stdout.write(help_message)
+    @stdio.stdout.text.write(help_message)
     return
   }
   let db_path = "\{data_dir}/parallel-fix.db"
@@ -394,7 +394,9 @@ async fn cmd_add(
       }
       let title = generate_task_title_with_codex(codex, prompt) catch {
         e => {
-          @stdio.stderr.write("warning Failed to summarize task title: \{e}\n")
+          @stdio.stderr.text.write(
+            "warning Failed to summarize task title: \{e}\n",
+          )
           "Task"
         }
       }
@@ -422,34 +424,34 @@ async fn cmd_add(
   }
 
   // Read repositories
-  @stdio.stdout.write("Reading repositories from \{repos_file}...\n")
+  @stdio.stdout.text.write("Reading repositories from \{repos_file}...\n")
   let repos = read_repos_file(repos_file) catch {
     e => @error.fail_with("Failed to read repos file", e)
   }
   if repos.is_empty() {
-    @stdio.stdout.write("No repositories found in file.\n")
+    @stdio.stdout.text.write("No repositories found in file.\n")
     return
   }
-  @stdio.stdout.write("Found \{repos.length()} repositories\n")
+  @stdio.stdout.text.write("Found \{repos.length()} repositories\n")
 
   // Add repositories to database
-  @stdio.stdout.write("Adding repositories to database...\n")
+  @stdio.stdout.text.write("Adding repositories to database...\n")
   let mut added = 0
   let mut skipped = 0
   for repo_url in repos {
     if add_repository(db, repo_url, task_description, task_title) is Some(_) {
       added = added + 1
-      @stdio.stdout.write(
+      @stdio.stdout.text.write(
         "  ✓ Added: \{repo_url} with task: \{task_title.unwrap_or(task_description)}\n",
       )
     } else {
       skipped = skipped + 1
-      @stdio.stdout.write(
+      @stdio.stdout.text.write(
         "  - Skipped (this repo+task pair already exists): \{repo_url}\n",
       )
     }
   }
-  @stdio.stdout.write(
+  @stdio.stdout.text.write(
     (
       $|
       $|✓ Done! Added \{added} repository-task pairs, skipped \{skipped}
@@ -489,7 +491,7 @@ async fn cmd_status(args : ArrayView[String], data_dir : String) -> Unit {
   // Handle help flag
   if parsed_args.flags.get("help") is Some(true) ||
     parsed_args.positional.length() > 0 {
-    @stdio.stdout.write(help_message)
+    @stdio.stdout.text.write(help_message)
     return
   }
   let db_path = "\{data_dir}/parallel-fix.db"
@@ -508,63 +510,65 @@ async fn cmd_status(args : ArrayView[String], data_dir : String) -> Unit {
   // Get total count and completed count
   let total = total_count(db)
   if total == 0 {
-    @stdio.stdout.write(
+    @stdio.stdout.text.write(
       "No repositories found. Add some with: add <repos-file> --task \"description\"\n",
     )
     return
   }
   let completed_count = count_completed(db)
   let incomplete_count = total - completed_count
-  @stdio.stdout.write("=".repeat(60))
-  @stdio.stdout.write("\nREPOSITORY STATUS\n")
-  @stdio.stdout.write("=".repeat(60))
-  @stdio.stdout.write("\n\n")
-  @stdio.stdout.write("Total repository-task pairs: \{total}\n")
-  @stdio.stdout.write("  Completed: \{completed_count}\n")
-  @stdio.stdout.write("  Incomplete: \{incomplete_count}\n\n")
+  @stdio.stdout.text.write("=".repeat(60))
+  @stdio.stdout.text.write("\nREPOSITORY STATUS\n")
+  @stdio.stdout.text.write("=".repeat(60))
+  @stdio.stdout.text.write("\n\n")
+  @stdio.stdout.text.write("Total repository-task pairs: \{total}\n")
+  @stdio.stdout.text.write("  Completed: \{completed_count}\n")
+  @stdio.stdout.text.write("  Incomplete: \{incomplete_count}\n\n")
 
   // Show detailed list if verbose
   if verbose {
     let all_repos = get_all_repos(db)
-    @stdio.stdout.write("DETAILED LIST:\n")
-    @stdio.stdout.write("-".repeat(60))
-    @stdio.stdout.write("\n")
+    @stdio.stdout.text.write("DETAILED LIST:\n")
+    @stdio.stdout.text.write("-".repeat(60))
+    @stdio.stdout.text.write("\n")
 
     // Group by completion status
-    @stdio.stdout.write("\n[Incomplete - \{incomplete_count}]\n")
+    @stdio.stdout.text.write("\n[Incomplete - \{incomplete_count}]\n")
     let mut shown_incomplete = false
     for repo in all_repos {
       if not(repo.completed) {
         shown_incomplete = true
-        @stdio.stdout.write("  - \{repo.url}\n")
-        @stdio.stdout.write("    Task: \{task_display_title(repo)}\n")
+        @stdio.stdout.text.write("  - \{repo.url}\n")
+        @stdio.stdout.text.write("    Task: \{task_display_title(repo)}\n")
         match repo.pr_number {
-          Some(pr_num) => @stdio.stdout.write("    PR: #\{pr_num}\n")
-          None => @stdio.stdout.write("    PR: Not created yet\n")
+          Some(pr_num) => @stdio.stdout.text.write("    PR: #\{pr_num}\n")
+          None => @stdio.stdout.text.write("    PR: Not created yet\n")
         }
       }
     }
     if not(shown_incomplete) {
-      @stdio.stdout.write("  (none)\n")
+      @stdio.stdout.text.write("  (none)\n")
     }
-    @stdio.stdout.write("\n[Completed - \{completed_count}]\n")
+    @stdio.stdout.text.write("\n[Completed - \{completed_count}]\n")
     let mut shown_completed = false
     for repo in all_repos {
       if repo.completed {
         shown_completed = true
-        @stdio.stdout.write("  - \{repo.url}\n")
-        @stdio.stdout.write("    Task: \{task_display_title(repo)}\n")
+        @stdio.stdout.text.write("  - \{repo.url}\n")
+        @stdio.stdout.text.write("    Task: \{task_display_title(repo)}\n")
         match repo.pr_number {
-          Some(pr_num) => @stdio.stdout.write("    PR: #\{pr_num}\n")
-          None => @stdio.stdout.write("    PR: N/A\n")
+          Some(pr_num) => @stdio.stdout.text.write("    PR: #\{pr_num}\n")
+          None => @stdio.stdout.text.write("    PR: N/A\n")
         }
       }
     }
     if not(shown_completed) {
-      @stdio.stdout.write("  (none)\n")
+      @stdio.stdout.text.write("  (none)\n")
     }
   } else {
-    @stdio.stdout.write("\nUse --verbose or -v for detailed repository list\n")
+    @stdio.stdout.text.write(
+      "\nUse --verbose or -v for detailed repository list\n",
+    )
   }
 }
 
@@ -574,7 +578,7 @@ async fn get_pr_cache_snapshot(
   clone_path : String,
   pr_number : Int32,
 ) -> (String, Int32)? {
-  let (status, stdout, _stderr) = @process.collect_output(
+  let res = @process.run(
     "gh",
     [
       "pr",
@@ -585,14 +589,16 @@ async fn get_pr_cache_snapshot(
       "--jq",
       ".headRefOid + \"|\" + (.comments | length | tostring)",
     ],
+    stdout=Collect,
+    stderr=Discard,
     cwd=clone_path,
   ) catch {
     _ => return None
   }
-  if status != 0 {
+  if res.exit_code != 0 {
     return None
   }
-  let output = stdout.trim_output()
+  let output = trim_output(res.stdout_text())
   guard output.split("|").collect() is [head_sha, count_str] else {
     return None
   }
@@ -631,7 +637,7 @@ async fn cmd_sync_prs(
 
   // Handle help flag
   if parsed_args.flags.get("help") is Some(true) {
-    @stdio.stdout.write(help_message)
+    @stdio.stdout.text.write(help_message)
     return
   }
   let db_path = "\{data_dir}/parallel-fix.db"
@@ -651,7 +657,7 @@ async fn cmd_sync_prs(
   @gh.ensure_available() catch {
     e => @error.reraise(e)
   }
-  @stdio.stdout.write("Syncing PR status from GitHub...\n\n")
+  @stdio.stdout.text.write("Syncing PR status from GitHub...\n\n")
 
   // Get all repositories that have a PR
   let all_repos = get_all_repos(db)
@@ -668,7 +674,7 @@ async fn cmd_sync_prs(
         let clone_path = "\{work_dir}/\{repo_name}"
         ensure_repo_cloned(clone_path, repo.url) catch {
           e => {
-            @stdio.stderr.write(
+            @stdio.stderr.text.write(
               "warning [\{repo_name}] Failed to clone: \{e}\n",
             )
             continue
@@ -678,7 +684,7 @@ async fn cmd_sync_prs(
         // Get PR state
         let pr_state = get_pr_state(clone_path, pr_num) catch {
           e => {
-            @stdio.stderr.write(
+            @stdio.stderr.text.write(
               "warning [\{repo_name}] Failed to get PR state: \{e}\n",
             )
             continue
@@ -689,24 +695,24 @@ async fn cmd_sync_prs(
           Some((head_sha, comment_count)) =>
             update_pr_cache(db, repo.id, head_sha, comment_count) catch {
               e =>
-                @stdio.stderr.write(
+                @stdio.stderr.text.write(
                   "warning [\{repo_name}] Failed to update PR cache: \{e}\n",
                 )
             }
           None =>
-            @stdio.stderr.write(
+            @stdio.stderr.text.write(
               "warning [\{repo_name}] Failed to read PR cache metadata\n",
             )
         }
 
         // If completed but PR is still OPEN, reopen it
         if repo.completed && pr_state == "OPEN" {
-          @stdio.stdout.write(
+          @stdio.stdout.text.write(
             "info [\{repo_name}] PR #\{pr_num} is still OPEN, reopening task\n",
           )
           mark_incomplete(db, repo.id) catch {
             e => {
-              @stdio.stderr.write(
+              @stdio.stderr.text.write(
                 "warning [\{repo_name}] Failed to mark as incomplete: \{e}\n",
               )
               continue
@@ -715,25 +721,25 @@ async fn cmd_sync_prs(
           reopened = reopened + 1
         } else if repo.completed &&
           (pr_state == "MERGED" || pr_state == "CLOSED") {
-          @stdio.stdout.write(
+          @stdio.stdout.text.write(
             "info [\{repo_name}] PR #\{pr_num} is \{pr_state}, task correctly completed\n",
           )
           still_completed = still_completed + 1
         } else if not(repo.completed) &&
           (pr_state == "MERGED" || pr_state == "CLOSED") {
-          @stdio.stdout.write(
+          @stdio.stdout.text.write(
             "info [\{repo_name}] PR #\{pr_num} is \{pr_state}, marking as completed\n",
           )
           mark_completed(db, repo.id) catch {
             e => {
-              @stdio.stderr.write(
+              @stdio.stderr.text.write(
                 "warning [\{repo_name}] Failed to mark as completed: \{e}\n",
               )
               continue
             }
           }
         } else {
-          @stdio.stdout.write(
+          @stdio.stdout.text.write(
             "info [\{repo_name}] PR #\{pr_num} is \{pr_state}, status unchanged\n",
           )
         }
@@ -741,13 +747,13 @@ async fn cmd_sync_prs(
       None => () // Skip repositories without PR
     }
   }
-  @stdio.stdout.write("\n")
-  @stdio.stdout.write("=".repeat(60))
-  @stdio.stdout.write("\n")
-  @stdio.stdout.write("Sync complete!\n")
-  @stdio.stdout.write("  Total repositories checked: \{checked}\n")
-  @stdio.stdout.write("  Tasks reopened (OPEN PRs): \{reopened}\n")
-  @stdio.stdout.write(
+  @stdio.stdout.text.write("\n")
+  @stdio.stdout.text.write("=".repeat(60))
+  @stdio.stdout.text.write("\n")
+  @stdio.stdout.text.write("Sync complete!\n")
+  @stdio.stdout.text.write("  Total repositories checked: \{checked}\n")
+  @stdio.stdout.text.write("  Tasks reopened (OPEN PRs): \{reopened}\n")
+  @stdio.stdout.text.write(
     "  Tasks still completed (MERGED/CLOSED): \{still_completed}\n",
   )
 }
@@ -798,5 +804,5 @@ pub fn help_message() -> String {
 /// Handle the 'help' subcommand
 /// Shows help for subcommands
 async fn cmd_help(_args : ArrayView[String]) -> Unit {
-  @stdio.stdout.write(help_message())
+  @stdio.stdout.text.write(help_message())
 }

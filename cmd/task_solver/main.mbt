@@ -84,7 +84,7 @@ fn parse_args(args : @args.Args) -> Arguments {
 /// Read task description from various sources
 async fn read_task(arguments : Arguments) -> String {
   if arguments.task == "-" {
-    @stdio.stdin.read_all().text()
+    @stdio.stdin.text.read_all()
   } else {
     // Return the task as-is (direct task description)
     arguments.task
@@ -147,7 +147,7 @@ async fn solve_task(
     } else {
       "Unknown"
     }
-    @stdio.stdout.write(
+    @stdio.stdout.text.write(
       (
         $|=== MoonBit Task Solver ===
         $|
@@ -171,7 +171,7 @@ async fn solve_task(
       $|\{task}
       $|
     if verbose {
-      @stdio.stdout.write("=== System Context ===\n\{system_context}\n\n")
+      @stdio.stdout.text.write("=== System Context ===\n\{system_context}\n\n")
     }
 
     // Initialize Codex with appropriate sandbox mode
@@ -183,12 +183,12 @@ async fn solve_task(
       skip_git_repo_check?,
     )
     let thread = if resume_thread_id is Some(thread_id) {
-      @stdio.stdout.write("Resuming thread: \{thread_id}\n")
+      @stdio.stdout.text.write("Resuming thread: \{thread_id}\n")
       codex.resume_thread(thread_id, options~)
     } else {
       codex.start_thread(options~)
     }
-    @stdio.stdout.write("Starting AI agent...\n\n")
+    @stdio.stdout.text.write("Starting AI agent...\n\n")
     let events = thread.run(full_prompt) catch {
       e => @error.fail_with("Failed to send user message", e)
     }
@@ -196,7 +196,7 @@ async fn solve_task(
     let usage : @codex.Usage? = events.usage
 
     // Print summary
-    @stdio.stdout.write(
+    @stdio.stdout.text.write(
       (
         $|=== Agent Response ===
         $|\{final_response}
@@ -204,7 +204,7 @@ async fn solve_task(
       ),
     )
     if usage is Some(u) {
-      @stdio.stdout.write(
+      @stdio.stdout.text.write(
         (
           $|=== Usage Stats ===
           $|Input tokens: \{u.input_tokens}
@@ -213,10 +213,10 @@ async fn solve_task(
         ),
       )
       if u.cached_input_tokens > 0 {
-        @stdio.stdout.write("Cached tokens: \{u.cached_input_tokens}\n")
+        @stdio.stdout.text.write("Cached tokens: \{u.cached_input_tokens}\n")
       }
     }
-    @stdio.stdout.write(
+    @stdio.stdout.text.write(
       (
         $|Thread ID: \{thread.id().unwrap_or("Unknown")}
         $|=== Task Complete ===
@@ -224,7 +224,8 @@ async fn solve_task(
       ),
     )
   } catch {
-    error => @stdio.stderr.write("❌ Error during task execution: \{error}\n")
+    error =>
+      @stdio.stderr.text.write("❌ Error during task execution: \{error}\n")
   }
 }
 
@@ -281,14 +282,14 @@ async fn main {
     aliases={ "h": "help" },
   ) catch {
     e => {
-      @stdio.stdout.write("Error parsing arguments: \{e}\n")
-      @stdio.stdout.write("\{help_message}\n")
+      @stdio.stdout.text.write("Error parsing arguments: \{e}\n")
+      @stdio.stdout.text.write("\{help_message}\n")
       return
     }
   }
   let arguments = parse_args(args)
   if arguments.help {
-    @stdio.stdout.write("\{help_message}\n")
+    @stdio.stdout.text.write("\{help_message}\n")
     return
   }
 
@@ -328,7 +329,7 @@ async fn run_interactive_mode(arguments : Arguments) -> Unit {
       skip_git_repo_check?=arguments.skip_git_repo_check,
     )
     let thread = if arguments.resume_thread_id is Some(thread_id) {
-      @stdio.stdout.write("Resuming thread: \{thread_id}\n")
+      @stdio.stdout.text.write("Resuming thread: \{thread_id}\n")
       codex.resume_thread(thread_id, options~)
     } else {
       codex.start_thread(options~)
@@ -341,7 +342,7 @@ async fn run_interactive_mode(arguments : Arguments) -> Unit {
     } else {
       "Unknown"
     }
-    @stdio.stdout.write(
+    @stdio.stdout.text.write(
       (
         $|=== MoonBit Task Solver (Interactive Mode) ===
         $|
@@ -358,7 +359,7 @@ async fn run_interactive_mode(arguments : Arguments) -> Unit {
     while true {
       @stdio.stdout.write(b"> ")
       try {
-        guard reader.read_until("\n") is Some(line) else { break }
+        guard reader.text.read_until("\n") is Some(line) else { break }
         if line.trim().is_empty() {
           continue
         }
@@ -370,7 +371,8 @@ async fn run_interactive_mode(arguments : Arguments) -> Unit {
           $|## TASK:
           $|\{line}
           $|
-        let turn = @async.with_task_group(taskgroup => {
+        let mut turn_opt : @codex.Turn? = None
+        @async.with_task_group(taskgroup => {
           taskgroup.add_defer(() => {
             @async.protect_from_cancel(() => @stdio.stdout.write(b"\r"))
           })
@@ -389,26 +391,28 @@ async fn run_interactive_mode(arguments : Arguments) -> Unit {
             },
             no_wait=true,
           )
-          thread.run(full_prompt)
+          turn_opt = Some(thread.run(full_prompt))
         })
-        @stdio.stdout.write("\r\{turn.final_response}\n")
-        if turn.usage is Some(u) {
-          @stdio.stdout.write(
-            (
-              $|=== Usage Stats (\{thread.id().unwrap_or("Unknown")}) ===
-              $|Input tokens: \{u.input_tokens}
-              $|Cached tokens: \{u.cached_input_tokens}
-              $|Output tokens: \{u.output_tokens}
-              $|===
-              $|
-            ),
-          )
+        if turn_opt is Some(turn) {
+          @stdio.stdout.text.write("\r\{turn.final_response}\n")
+          if turn.usage is Some(u) {
+            @stdio.stdout.text.write(
+              (
+                $|=== Usage Stats (\{thread.id().unwrap_or("Unknown")}) ===
+                $|Input tokens: \{u.input_tokens}
+                $|Cached tokens: \{u.cached_input_tokens}
+                $|Output tokens: \{u.output_tokens}
+                $|===
+                $|
+              ),
+            )
+          }
         }
       } catch {
         e => raise e
       }
     }
-    @stdio.stdout.write(
+    @stdio.stdout.text.write(
       (
         #|
         #|=== Task Solver Session Complete ===
@@ -417,6 +421,8 @@ async fn run_interactive_mode(arguments : Arguments) -> Unit {
     )
   } catch {
     error =>
-      @stdio.stderr.write("❌ Error during interactive session: \{error}\n")
+      @stdio.stderr.text.write(
+        "❌ Error during interactive session: \{error}\n",
+      )
   }
 }

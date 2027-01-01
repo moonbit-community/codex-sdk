@@ -13,6 +13,7 @@
 // limitations under the License.
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadGoal {
   thread_id : String
   objective : String
@@ -22,7 +23,7 @@ pub(all) struct AppThreadGoal {
   time_used_seconds : Int64
   created_at : Int64
   updated_at : Int64
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadGoal with fn from_json(value, path) {
@@ -53,12 +54,13 @@ pub impl FromJson for AppThreadGoal with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppThreadGoalStatus {
   AppThreadGoalActive
   AppThreadGoalPaused
   AppThreadGoalBudgetLimited
   AppThreadGoalComplete
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadGoalStatus with fn from_json(value, path) {
@@ -72,10 +74,11 @@ pub impl FromJson for AppThreadGoalStatus with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppTurnPlanStep {
   step : String
   status : AppTurnPlanStepStatus
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppTurnPlanStep with fn from_json(value, path) {
@@ -86,11 +89,12 @@ pub impl FromJson for AppTurnPlanStep with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppTurnPlanStepStatus {
   AppTurnPlanPending
   AppTurnPlanInProgress
   AppTurnPlanCompleted
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppTurnPlanStepStatus with fn from_json(value, path) {
@@ -103,12 +107,13 @@ pub impl FromJson for AppTurnPlanStepStatus with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppRemoteControlConnectionStatus {
   AppRemoteControlDisabled
   AppRemoteControlConnecting
   AppRemoteControlConnected
   AppRemoteControlErrored
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppRemoteControlConnectionStatus with fn from_json(
@@ -125,9 +130,10 @@ pub impl FromJson for AppRemoteControlConnectionStatus with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppModelRerouteReason {
   AppModelRerouteHighRiskCyberActivity
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppModelRerouteReason with fn from_json(value, path) {
@@ -138,9 +144,10 @@ pub impl FromJson for AppModelRerouteReason with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppModelVerification {
   AppModelVerificationTrustedAccessForCyber
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppModelVerification with fn from_json(value, path) {
@@ -151,10 +158,11 @@ pub impl FromJson for AppModelVerification with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppTextPosition {
   line : UInt64
   column : UInt64
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppTextPosition with fn from_json(value, path) {
@@ -165,10 +173,11 @@ pub impl FromJson for AppTextPosition with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppTextRange {
   start : AppTextPosition
   end : AppTextPosition
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppTextRange with fn from_json(value, path) {
@@ -182,6 +191,7 @@ pub impl FromJson for AppTextRange with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppHookRunSummary {
   id : String
   event_name : AppHookEventName
@@ -197,7 +207,7 @@ pub(all) struct AppHookRunSummary {
   completed_at : Int64?
   duration_ms : Int64?
   entries : ArrayView[AppHookOutputEntry]
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppHookRunSummary with fn from_json(value, path) {
@@ -252,10 +262,11 @@ pub impl FromJson for AppHookRunSummary with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppHookExecutionMode {
   AppHookSyncExecution
   AppHookAsyncExecution
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppHookExecutionMode with fn from_json(value, path) {
@@ -267,10 +278,11 @@ pub impl FromJson for AppHookExecutionMode with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppHookScope {
   AppHookThreadScope
   AppHookTurnScope
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppHookScope with fn from_json(value, path) {
@@ -282,13 +294,14 @@ pub impl FromJson for AppHookScope with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppHookRunStatus {
   AppHookRunning
   AppHookCompleted
   AppHookFailed
   AppHookBlocked
   AppHookStopped
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppHookRunStatus with fn from_json(value, path) {
@@ -303,10 +316,11 @@ pub impl FromJson for AppHookRunStatus with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppHookOutputEntry {
   kind : AppHookOutputEntryKind
   text : String
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppHookOutputEntry with fn from_json(value, path) {
@@ -317,13 +331,14 @@ pub impl FromJson for AppHookOutputEntry with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppHookOutputEntryKind {
   AppHookOutputWarning
   AppHookOutputStop
   AppHookOutputFeedback
   AppHookOutputContext
   AppHookOutputError
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppHookOutputEntryKind with fn from_json(value, path) {
@@ -338,10 +353,11 @@ pub impl FromJson for AppHookOutputEntryKind with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppRealtimeConversationVersion {
   AppRealtimeConversationV1
   AppRealtimeConversationV2
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppRealtimeConversationVersion with fn from_json(
@@ -356,13 +372,14 @@ pub impl FromJson for AppRealtimeConversationVersion with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadRealtimeAudioChunk {
   data : String
   sample_rate : UInt32
   num_channels : UInt32
   samples_per_channel : UInt32?
   item_id : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadRealtimeAudioChunk with fn from_json(value, path) {
@@ -390,12 +407,13 @@ pub impl FromJson for AppThreadRealtimeAudioChunk with fn from_json(value, path)
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppGuardianApprovalReview {
   status : AppGuardianApprovalReviewStatus
   risk_level : AppGuardianRiskLevel?
   user_authorization : AppGuardianUserAuthorization?
   rationale : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppGuardianApprovalReview with fn from_json(value, path) {
@@ -426,13 +444,14 @@ pub impl FromJson for AppGuardianApprovalReview with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppGuardianApprovalReviewStatus {
   AppGuardianReviewInProgress
   AppGuardianReviewApproved
   AppGuardianReviewDenied
   AppGuardianReviewTimedOut
   AppGuardianReviewAborted
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppGuardianApprovalReviewStatus with fn from_json(
@@ -450,9 +469,10 @@ pub impl FromJson for AppGuardianApprovalReviewStatus with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppAutoReviewDecisionSource {
   AppAutoReviewDecisionAgent
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppAutoReviewDecisionSource with fn from_json(value, path) {
@@ -463,12 +483,13 @@ pub impl FromJson for AppAutoReviewDecisionSource with fn from_json(value, path)
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppGuardianRiskLevel {
   AppGuardianRiskLow
   AppGuardianRiskMedium
   AppGuardianRiskHigh
   AppGuardianRiskCritical
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppGuardianRiskLevel with fn from_json(value, path) {
@@ -482,12 +503,13 @@ pub impl FromJson for AppGuardianRiskLevel with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppGuardianUserAuthorization {
   AppGuardianUserAuthorizationUnknown
   AppGuardianUserAuthorizationLow
   AppGuardianUserAuthorizationMedium
   AppGuardianUserAuthorizationHigh
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppGuardianUserAuthorization with fn from_json(
@@ -504,10 +526,11 @@ pub impl FromJson for AppGuardianUserAuthorization with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppGuardianCommandSource {
   AppGuardianCommandSourceShell
   AppGuardianCommandSourceUnifiedExec
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppGuardianCommandSource with fn from_json(value, path) {
@@ -519,37 +542,38 @@ pub impl FromJson for AppGuardianCommandSource with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppGuardianApprovalReviewAction {
   AppGuardianCommandAction(
     source~ : AppGuardianCommandSource,
     command~ : String,
-    cwd~ : String
+    cwd~ : String,
   )
   AppGuardianExecveAction(
     source~ : AppGuardianCommandSource,
     program~ : String,
     argv~ : ArrayView[String],
-    cwd~ : String
+    cwd~ : String,
   )
   AppGuardianApplyPatchAction(cwd~ : String, files~ : ArrayView[String])
   AppGuardianNetworkAccessAction(
     target~ : String,
     host~ : String,
     protocol~ : AppNetworkApprovalProtocol,
-    port~ : UInt32
+    port~ : UInt32,
   )
   AppGuardianMcpToolCallAction(
     server~ : String,
     tool_name~ : String,
     connector_id~ : String?,
     connector_name~ : String?,
-    tool_title~ : String?
+    tool_title~ : String?,
   )
   AppGuardianRequestPermissionsAction(
     reason~ : String?,
-    permissions~ : AppRequestPermissionProfile
+    permissions~ : AppRequestPermissionProfile,
   )
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppGuardianApprovalReviewAction with fn from_json(

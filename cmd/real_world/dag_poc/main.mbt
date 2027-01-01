@@ -18,7 +18,7 @@ async fn main {
     Some(dag) => run_sample(sample, dag, codex, options)
     None => {
       let names = @app.sample_names().join(", ")
-      @stdio.stdout.write(
+      @stdio.stdout.text.write(
         "Unknown DAG sample '\{sample}'. Available: \{names}. Use DAG_SAMPLE=all to run all.\n",
       )
     }
@@ -32,16 +32,16 @@ async fn run_sample(
   codex : @codex.Codex,
   options : @app.RunOptions,
 ) -> Unit {
-  @stdio.stdout.write("\n=== SAMPLE: \{name} ===\n")
-  @stdio.stdout.write(@app.describe_dag(dag))
-  @stdio.stdout.write(
+  @stdio.stdout.text.write("\n=== SAMPLE: \{name} ===\n")
+  @stdio.stdout.text.write(@app.describe_dag(dag))
+  @stdio.stdout.text.write(
     "\nRunning DAG with concurrency \{options.concurrency} in \{options.working_directory}\n\n",
   )
   let results = @app.run_dag(dag, codex, options)
-  @stdio.stdout.write("\nResults:\n")
+  @stdio.stdout.text.write("\nResults:\n")
   for node in dag.nodes {
     let output = results.get(node.id).unwrap_or("<missing output>")
-    @stdio.stdout.write("\n=== \{node.id}: \{node.title} ===\n\{output}\n")
+    @stdio.stdout.text.write("\n=== \{node.id}: \{node.title} ===\n\{output}\n")
   }
 }
 

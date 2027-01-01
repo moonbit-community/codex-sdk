@@ -13,6 +13,7 @@
 // limitations under the License.
 
 ///|
+#derive(Debug)
 pub enum ThreadItem {
   /// Response from the agent. Either natural-language text or JSON when structured output is requested.
   AgentMessageItem(id~ : String, text~ : String)
@@ -24,13 +25,13 @@ pub enum ThreadItem {
     command~ : String,
     aggregated_output~ : String,
     exit_code~ : Int32?,
-    status~ : CommandExecutionStatus
+    status~ : CommandExecutionStatus,
   )
   /// A set of file changes by the agent. Emitted once the patch succeeds or fails.
   FileChangeItem(
     id~ : String,
     changes~ : Array[FileUpdateChange],
-    status~ : PatchApplyStatus
+    status~ : PatchApplyStatus,
   )
   /// Represents a call to an MCP tool. The item starts when the invocation is dispatched and completes when the MCP server reports success or failure.
   McpToolCallItem(
@@ -39,7 +40,7 @@ pub enum ThreadItem {
     tool~ : String,
     status~ : McpToolCallStatus,
     arguments~ : Json?,
-    result~ : Result[McpToolCallResult, String]?
+    result~ : Result[McpToolCallResult, String]?,
   )
   /// Represents a call to a Codex collab-agent tool.
   CollabToolCallItem(
@@ -49,7 +50,7 @@ pub enum ThreadItem {
     receiver_thread_ids~ : Array[String],
     prompt~ : String?,
     agents_states~ : Map[String, CollabAgentState],
-    status~ : CollabToolCallStatus
+    status~ : CollabToolCallStatus,
   )
   /// Captures a web search request. Completes when results are returned to the agent.
   WebSearchItem(id~ : String, query~ : String)
@@ -57,7 +58,7 @@ pub enum ThreadItem {
   TodoListItem(id~ : String, items~ : Array[TodoItem])
   /// Describes a non-fatal error surfaced as an item.
   ErrorItem(id~ : String, message~ : String)
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for ThreadItem with fn to_json(item) {
@@ -111,7 +112,7 @@ pub impl ToJson for ThreadItem with fn to_json(item) {
       receiver_thread_ids~,
       prompt~,
       agents_states~,
-      status~
+      status~,
     ) => {
       let item : Map[String, Json] = {
         "type": "collab_tool_call",
@@ -310,10 +311,11 @@ pub impl @json.FromJson for ThreadItem with fn from_json(value, path) {
 
 ///|
 /// A set of file changes by the agent.
+#derive(ToJson, FromJson, Debug)
 pub struct FileUpdateChange {
   path : String
   kind : PatchChangeKind
-} derive(ToJson, FromJson, Debug)
+}
 
 ///|
 pub impl Show for FileUpdateChange with fn output(self, logger) {
@@ -322,10 +324,11 @@ pub impl Show for FileUpdateChange with fn output(self, logger) {
 
 ///|
 /// An item in the agent's to-do list.
+#derive(ToJson, FromJson, Debug)
 pub struct TodoItem {
   text : String
   completed : Bool
-} derive(ToJson, FromJson, Debug)
+}
 
 ///|
 pub impl Show for TodoItem with fn output(self, logger) {
@@ -334,12 +337,13 @@ pub impl Show for TodoItem with fn output(self, logger) {
 
 ///|
 /// The status of a command execution.
+#derive(Debug)
 pub enum CommandExecutionStatus {
   InProgress
   Completed
   Failed
   Declined
-} derive(Debug)
+}
 
 ///|
 pub impl Show for CommandExecutionStatus with fn output(status, logger) {
@@ -383,11 +387,12 @@ pub impl @json.FromJson for CommandExecutionStatus with fn from_json(
 
 ///|
 /// The status of a collab tool call.
+#derive(Debug)
 pub enum CollabToolCallStatus {
   InProgress
   Completed
   Failed
-} derive(Debug)
+}
 
 ///|
 pub impl Show for CollabToolCallStatus with fn output(status, logger) {
@@ -425,13 +430,14 @@ pub impl @json.FromJson for CollabToolCallStatus with fn from_json(value, path) 
 
 ///|
 /// Supported collab tools.
+#derive(Debug)
 pub enum CollabTool {
   SpawnAgent
   SendInput
   ResumeAgent
   Wait
   CloseAgent
-} derive(Debug)
+}
 
 ///|
 pub impl Show for CollabTool with fn output(tool, logger) {
@@ -475,6 +481,7 @@ pub impl @json.FromJson for CollabTool with fn from_json(value, path) {
 
 ///|
 /// The status of a collab agent.
+#derive(Debug)
 pub enum CollabAgentStatus {
   PendingInit
   Running
@@ -483,7 +490,7 @@ pub enum CollabAgentStatus {
   Errored
   Shutdown
   NotFound
-} derive(Debug)
+}
 
 ///|
 pub impl Show for CollabAgentStatus with fn output(status, logger) {
@@ -533,10 +540,11 @@ pub impl @json.FromJson for CollabAgentStatus with fn from_json(value, path) {
 
 ///|
 /// Last known state of a collab agent.
+#derive(Debug)
 pub struct CollabAgentState {
   status : CollabAgentStatus
   message : String?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for CollabAgentState with fn to_json(state) {
@@ -568,11 +576,12 @@ pub impl @json.FromJson for CollabAgentState with fn from_json(value, path) {
 
 ///|
 /// Indicates the type of the file change.
+#derive(Debug)
 pub enum PatchChangeKind {
   Add
   Delete
   Update
-} derive(Debug)
+}
 
 ///|
 pub impl Show for PatchChangeKind with fn output(kind, logger) {
@@ -610,11 +619,12 @@ pub impl @json.FromJson for PatchChangeKind with fn from_json(value, path) {
 
 ///|
 /// The status of a file change.
+#derive(Debug)
 pub enum PatchApplyStatus {
   InProgress
   Completed
   Failed
-} derive(Debug)
+}
 
 ///|
 pub impl Show for PatchApplyStatus with fn output(status, logger) {
@@ -652,11 +662,12 @@ pub impl @json.FromJson for PatchApplyStatus with fn from_json(value, path) {
 
 ///|
 /// The status of an MCP tool call.
+#derive(Debug)
 pub enum McpToolCallStatus {
   InProgress
   Completed
   Failed
-} derive(Debug)
+}
 
 ///|
 pub impl Show for McpToolCallStatus with fn output(status, logger) {
@@ -693,12 +704,13 @@ pub impl @json.FromJson for McpToolCallStatus with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub struct McpToolCallResult {
   content : Array[Json]
   /// Optional MCP result metadata.
   meta : Json?
   structured_content : Json
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for McpToolCallResult with fn to_json(result) {

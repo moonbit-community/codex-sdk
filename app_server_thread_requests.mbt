@@ -13,9 +13,10 @@
 // limitations under the License.
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadElicitationCounterParams {
   thread_id : String
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadElicitationCounterParams with fn to_json(params) {
@@ -23,10 +24,11 @@ pub impl ToJson for AppThreadElicitationCounterParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadElicitationCounterResponse {
   count : UInt64
   paused : Bool
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadElicitationCounterResponse with fn from_json(
@@ -45,10 +47,11 @@ pub impl FromJson for AppThreadElicitationCounterResponse with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppNullableInt64 {
   AppNullableInt64Null
   AppNullableInt64Value(Int64)
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppNullableInt64 with fn to_json(value) {
@@ -69,12 +72,13 @@ pub impl ToJson for AppThreadGoalStatus with fn to_json(status) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadGoalSetParams {
   thread_id : String
   objective : String?
   status : AppThreadGoalStatus?
   token_budget : AppNullableInt64?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadGoalSetParams with fn to_json(params) {
@@ -96,9 +100,10 @@ pub impl ToJson for AppThreadGoalSetParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadGoalSetResponse {
   goal : AppThreadGoal
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadGoalSetResponse with fn from_json(value, path) {
@@ -109,9 +114,10 @@ pub impl FromJson for AppThreadGoalSetResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadGoalGetResponse {
   goal : AppThreadGoal?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadGoalGetResponse with fn from_json(value, path) {
@@ -127,9 +133,10 @@ pub impl FromJson for AppThreadGoalGetResponse with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadGoalClearResponse {
   cleared : Bool
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadGoalClearResponse with fn from_json(value, path) {
@@ -140,10 +147,11 @@ pub impl FromJson for AppThreadGoalClearResponse with fn from_json(value, path) 
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppThreadMemoryMode {
   AppThreadMemoryEnabled
   AppThreadMemoryDisabled
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadMemoryMode with fn to_json(mode) {
@@ -154,10 +162,11 @@ pub impl ToJson for AppThreadMemoryMode with fn to_json(mode) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadMemoryModeSetParams {
   thread_id : String
   mode : AppThreadMemoryMode
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadMemoryModeSetParams with fn to_json(params) {
@@ -165,12 +174,13 @@ pub impl ToJson for AppThreadMemoryModeSetParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadTurnsListParams {
   thread_id : String
   cursor : String?
   limit : UInt32?
   sort_direction : AppSortDirection?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadTurnsListParams with fn to_json(params) {
@@ -192,11 +202,12 @@ pub impl ToJson for AppThreadTurnsListParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadTurnsListResponse {
   data : ArrayView[AppTurn]
   next_cursor : String?
   backwards_cursor : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadTurnsListResponse with fn from_json(value, path) {

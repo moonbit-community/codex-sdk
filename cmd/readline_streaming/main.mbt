@@ -20,7 +20,7 @@ async fn main {
   while true {
     @stdio.stdout.write(b"\x1b]133;A\x07> \x1b]133;B\x07")
     try {
-      guard reader.read_until("\n") is Some(line) else { break }
+      guard reader.text.read_until("\n") is Some(line) else { break }
       if line.trim().is_empty() {
         continue
       }
@@ -29,46 +29,46 @@ async fn main {
         let turn = thread.run_streamed(line, tg)
         while turn.events.next() is Some(event) {
           match event {
-            TurnStarted => @stdio.stdout.write("info:: Turn started\n")
+            TurnStarted => @stdio.stdout.text.write("info:: Turn started\n")
             TurnCompleted(usage) =>
-              @stdio.stdout.write(
+              @stdio.stdout.text.write(
                 "info:: Turn completed. Usage: \{usage.to_json().stringify()}\n",
               )
             ItemStarted(item) =>
               if item is @codex.ThreadItem::CommandExecutionItem(command~, ..) {
-                @stdio.stdout.write("info:: Command ")
+                @stdio.stdout.text.write("info:: Command ")
                 // store cursor position
-                @stdio.stdout.write("\u{1b}[s")
-                @stdio.stdout.write("started: \{command}\n")
+                @stdio.stdout.text.write("\u{1b}[s")
+                @stdio.stdout.text.write("started: \{command}\n")
               }
             ItemCompleted(item) =>
               if item is @codex.ThreadItem::CommandExecutionItem(status~, ..) {
                 // restore cursor position
-                @stdio.stdout.write("\u{1b}[u")
+                @stdio.stdout.text.write("\u{1b}[u")
                 // remove `started`, which is 7 characters
-                @stdio.stdout.write("\u{1b}[7P")
+                @stdio.stdout.text.write("\u{1b}[7P")
                 if status is Completed {
                   // insert spaces, which is 9 characters
-                  @stdio.stdout.write("\u{1b}[9@")
-                  @stdio.stdout.write("completed")
+                  @stdio.stdout.text.write("\u{1b}[9@")
+                  @stdio.stdout.text.write("completed")
                 } else {
                   // insert spaces, which is 6 characters
-                  @stdio.stdout.write("\u{1b}[6@")
-                  @stdio.stdout.write("failed")
+                  @stdio.stdout.text.write("\u{1b}[6@")
+                  @stdio.stdout.text.write("failed")
                 }
                 // move cursor to the next line
-                @stdio.stdout.write("\u{1b}[E")
+                @stdio.stdout.text.write("\u{1b}[E")
               } else if item is @codex.AgentMessageItem(text~, ..) {
-                @stdio.stdout.write("info:: Agent message completed\n")
-                @stdio.stdout.write(text)
-                @stdio.stdout.write("\n")
+                @stdio.stdout.text.write("info:: Agent message completed\n")
+                @stdio.stdout.text.write(text)
+                @stdio.stdout.text.write("\n")
               }
             TurnFailed(e) => {
-              @stdio.stderr.write("error:: \{e.message}")
+              @stdio.stderr.text.write("error:: \{e.message}")
               fail(e.message)
             }
             ThreadErrorEvent(e) => {
-              @stdio.stderr.write("error:: \{e}")
+              @stdio.stderr.text.write("error:: \{e}")
               fail(e)
             }
             ThreadStarted(..) => ()
@@ -78,12 +78,12 @@ async fn main {
       })
       @stdio.stdout.write(b"\x1b]133;D;0\x07")
     } catch {
-      @io.ReaderClosed => {
-        let line = reader.read_all().text()
+      @io.ReaderError::UnexpectedEof => {
+        let line = reader.text.read_all()
         if !line.trim().is_empty() {
           let turn = thread.run(line)
-          @stdio.stdout.write(turn.final_response)
-          @stdio.stdout.write("\n")
+          @stdio.stdout.text.write(turn.final_response)
+          @stdio.stdout.text.write("\n")
         }
         break
       }

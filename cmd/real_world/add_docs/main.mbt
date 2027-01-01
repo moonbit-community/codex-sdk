@@ -2,16 +2,16 @@
 async fn main {
   let config = @app.initialize() catch {
     @app.AppErrors::NeedHelp(message) => {
-      @stdio.stdout.write(message)
+      @stdio.stdout.text.write(message)
       return
     }
     e => raise e
   }
   if config.packages.is_empty() {
-    @stdio.stdout.write("No packages found. Exiting.\n")
+    @stdio.stdout.text.write("No packages found. Exiting.\n")
     return
   }
-  @stdio.stdout.write("Using parallelism: \{config.parallelism}\n\n")
+  @stdio.stdout.text.write("Using parallelism: \{config.parallelism}\n\n")
   let codex = @codex.Codex::new()
   let results = @shared.for_all_tasks(
     config.packages,

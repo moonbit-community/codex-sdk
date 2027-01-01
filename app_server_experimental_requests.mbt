@@ -13,10 +13,11 @@
 // limitations under the License.
 
 ///|
+#derive(Debug)
 pub(all) enum AppRealtimeOutputModality {
   AppRealtimeText
   AppRealtimeAudio
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppRealtimeOutputModality with fn to_json(modality) {
@@ -27,6 +28,7 @@ pub impl ToJson for AppRealtimeOutputModality with fn to_json(modality) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppRealtimeVoice {
   AppRealtimeVoiceAlloy
   AppRealtimeVoiceArbor
@@ -47,7 +49,7 @@ pub(all) enum AppRealtimeVoice {
   AppRealtimeVoiceSpruce
   AppRealtimeVoiceVale
   AppRealtimeVoiceVerse
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppRealtimeVoice with fn to_json(voice) {
@@ -101,12 +103,13 @@ pub impl FromJson for AppRealtimeVoice with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppRealtimeVoicesList {
   v1 : ArrayView[AppRealtimeVoice]
   v2 : ArrayView[AppRealtimeVoice]
   default_v1 : AppRealtimeVoice
   default_v2 : AppRealtimeVoice
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppRealtimeVoicesList with fn from_json(value, path) {
@@ -129,10 +132,11 @@ pub impl FromJson for AppRealtimeVoicesList with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppThreadRealtimeStartTransport {
   AppThreadRealtimeWebsocket
   AppThreadRealtimeWebrtc(sdp~ : String)
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadRealtimeStartTransport with fn to_json(transport) {
@@ -143,6 +147,7 @@ pub impl ToJson for AppThreadRealtimeStartTransport with fn to_json(transport) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadRealtimeStartParams {
   thread_id : String
   output_modality : AppRealtimeOutputModality
@@ -150,7 +155,7 @@ pub(all) struct AppThreadRealtimeStartParams {
   realtime_session_id : String?
   transport : AppThreadRealtimeStartTransport?
   voice : AppRealtimeVoice?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadRealtimeStartParams with fn to_json(params) {
@@ -193,10 +198,11 @@ pub impl ToJson for AppThreadRealtimeAudioChunk with fn to_json(audio) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadRealtimeAppendAudioParams {
   thread_id : String
   audio : AppThreadRealtimeAudioChunk
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadRealtimeAppendAudioParams with fn to_json(params) {
@@ -204,10 +210,11 @@ pub impl ToJson for AppThreadRealtimeAppendAudioParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadRealtimeAppendTextParams {
   thread_id : String
   text : String
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppThreadRealtimeAppendTextParams with fn to_json(params) {
@@ -215,9 +222,10 @@ pub impl ToJson for AppThreadRealtimeAppendTextParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppThreadRealtimeListVoicesResponse {
   voices : AppRealtimeVoicesList
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppThreadRealtimeListVoicesResponse with fn from_json(
@@ -233,10 +241,11 @@ pub impl FromJson for AppThreadRealtimeListVoicesResponse with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppCollaborationModeKind {
   AppCollaborationPlan
   AppCollaborationDefault
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppCollaborationModeKind with fn from_json(value, path) {
@@ -248,12 +257,13 @@ pub impl FromJson for AppCollaborationModeKind with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppCollaborationModeMask {
   name : String
   mode : AppCollaborationModeKind?
   model : String?
   reasoning_effort : AppReasoningEffort?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppCollaborationModeMask with fn from_json(value, path) {
@@ -283,9 +293,10 @@ pub impl FromJson for AppCollaborationModeMask with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppCollaborationModeListResponse {
   data : ArrayView[AppCollaborationModeMask]
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppCollaborationModeListResponse with fn from_json(
@@ -299,9 +310,10 @@ pub impl FromJson for AppCollaborationModeListResponse with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppMockExperimentalMethodParams {
   value : String?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppMockExperimentalMethodParams with fn to_json(params) {
@@ -314,9 +326,10 @@ pub impl ToJson for AppMockExperimentalMethodParams with fn to_json(params) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppMockExperimentalMethodResponse {
   echoed : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMockExperimentalMethodResponse with fn from_json(
@@ -330,10 +343,11 @@ pub impl FromJson for AppMockExperimentalMethodResponse with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppFuzzyFileSearchSessionStartParams {
   session_id : String
   roots : Array[String]
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppFuzzyFileSearchSessionStartParams with fn to_json(params) {
@@ -341,10 +355,11 @@ pub impl ToJson for AppFuzzyFileSearchSessionStartParams with fn to_json(params)
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppFuzzyFileSearchSessionUpdateParams {
   session_id : String
   query : String
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppFuzzyFileSearchSessionUpdateParams with fn to_json(
@@ -354,9 +369,10 @@ pub impl ToJson for AppFuzzyFileSearchSessionUpdateParams with fn to_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppFuzzyFileSearchSessionStopParams {
   session_id : String
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppFuzzyFileSearchSessionStopParams with fn to_json(params) {

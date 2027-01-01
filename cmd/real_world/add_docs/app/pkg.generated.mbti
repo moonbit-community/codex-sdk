@@ -1,17 +1,19 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbit-community/codex-example/real_world/add_docs/app"
 
 // Values
 pub async fn initialize() -> Job
 
 // Errors
+#derive(Show)
 pub suberror AppErrors {
   NeedHelp(String)
-} derive(Show)
+}
 
+#derive(Show)
 pub suberror ValidationError {
   TaskNotCompleted
-} derive(Show)
+}
 
 // Types and methods
 pub struct Job {
@@ -47,17 +49,19 @@ pub struct TaskResult {
 }
 pub impl Show for TaskResult
 
+#derive(Show)
 pub enum TaskStatus {
   Running
   WorktreeCreated(WorktreeInfo)
   Completed
-} derive(Show)
+}
 
+#derive(Show)
 pub struct WorktreeInfo {
   tmp_path : String
   branch_name : String
   reused_branch : Bool
-} derive(Show)
+}
 
 // Type aliases
 

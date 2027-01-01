@@ -1,7 +1,7 @@
 import {
-  "moonbitlang/async",
-  "moonbitlang/async/semaphore",
-  "moonbitlang/async/stdio",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/semaphore",
+  "moonbitlang/core/async/stdio",
   "moonbit-community/codex",
   "moonbit-community/codex/x/error",
 }

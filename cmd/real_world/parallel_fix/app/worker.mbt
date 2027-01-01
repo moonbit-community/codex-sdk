@@ -28,7 +28,7 @@ pub async fn process_repository(
   generate_pr_metadata : PrMetadataGenerator,
 ) -> Unit {
   let repo_name = extract_repo_name(repo.url)
-  @stdio.stdout.write("info [\{repo_name}] Processing...\n")
+  @stdio.stdout.text.write("info [\{repo_name}] Processing...\n")
   let clone_path = "\{config.work_dir}/\{repo_name}"
 
   // Determine target repository URL if not already set
@@ -37,7 +37,7 @@ pub async fn process_repository(
     // First time processing, determine if we need a fork
     target_url = get_target_repo_url(repo.url) catch {
       e => {
-        @stdio.stderr.write(
+        @stdio.stderr.text.write(
           "error [\{repo_name}] Failed to determine target repository: \{e}\n",
         )
         @error.reraise(e)
@@ -48,13 +48,13 @@ pub async fn process_repository(
     if target_url != repo.url {
       update_target_url(config.db, repo.id, target_url) catch {
         e =>
-          @stdio.stderr.write(
+          @stdio.stderr.text.write(
             "warning [\{repo_name}] Failed to update target URL in database: \{e}\n",
           )
       }
     }
   } else {
-    @stdio.stdout.write(
+    @stdio.stdout.text.write(
       "info [\{repo_name}] Using previously determined target: \{target_url}\n",
     )
   }
@@ -68,14 +68,14 @@ pub async fn process_repository(
   match repo.pr_number {
     Some(pr_num) => {
       // PR exists, check its status
-      @stdio.stdout.write(
+      @stdio.stdout.text.write(
         "info [\{repo_name}] PR #\{pr_num} exists, checking status...\n",
       )
 
       // Get PR metadata from GitHub
       let pr_meta = get_pr_metadata(clone_path, pr_num) catch {
         e => {
-          @stdio.stderr.write(
+          @stdio.stderr.text.write(
             "warning [\{repo_name}] Failed to get PR metadata: \{e}\n",
           )
           PrMetadata::{
@@ -89,7 +89,7 @@ pub async fn process_repository(
 
       // Check if PR is merged or closed
       if pr_meta.state == "MERGED" || pr_meta.state == "CLOSED" {
-        @stdio.stdout.write(
+        @stdio.stdout.text.write(
           "info [\{repo_name}] PR #\{pr_num} is \{pr_meta.state}, marking as completed\n",
         )
         mark_completed(config.db, repo.id) catch {
@@ -99,13 +99,13 @@ pub async fn process_repository(
       }
 
       // PR is still open, get comments and continue work
-      @stdio.stdout.write(
+      @stdio.stdout.text.write(
         "info [\{repo_name}] PR #\{pr_num} is \{pr_meta.state}, continuing work...\n",
       )
 
       // Get branch name from PR and checkout
       if !config.force && pr_cache_is_fresh(repo, pr_meta) {
-        @stdio.stdout.write(
+        @stdio.stdout.text.write(
           "info [\{repo_name}] No new PR updates, skipping AI run\n",
         )
         return
@@ -118,14 +118,14 @@ pub async fn process_repository(
       // Ensure .gitignore has required entries on PR branch
       ensure_gitignore_entries(clone_path, repo_name) catch {
         e =>
-          @stdio.stderr.write(
+          @stdio.stderr.text.write(
             "warning [\{repo_name}] Failed to update .gitignore: \{e}\n",
           )
       }
 
       // Get PR comments and run AI task
       let comments = get_pr_comments(clone_path, pr_num)
-      @stdio.stdout.write(
+      @stdio.stdout.text.write(
         "info [\{repo_name}] Running AI task: \{task_display_title(repo)}\n",
       )
       let prompt = task_prompt(repo, Some(comments))
@@ -133,17 +133,17 @@ pub async fn process_repository(
         e => @error.fail_with("AI task failed", e)
       }
       if session_id_opt is Some(session_id) {
-        @stdio.stdout.write(
+        @stdio.stdout.text.write(
           "info [\{repo_name}] Saving codex session ID: \{session_id}\n",
         )
         save_codex_session(config.db, repo.id, session_id) catch {
           e =>
-            @stdio.stderr.write(
+            @stdio.stderr.text.write(
               "warning [\{repo_name}] Failed to save codex session ID: \{e}\n",
             )
         }
       } else {
-        @stdio.stderr.write(
+        @stdio.stderr.text.write(
           "warning No thread ID available from codex session\n",
         )
       }
@@ -162,7 +162,7 @@ pub async fn process_repository(
       // Re-fetch PR metadata to get updated head SHA after pushing
       let fresh_pr_meta = get_pr_metadata(clone_path, pr_num) catch {
         e => {
-          @stdio.stderr.write(
+          @stdio.stderr.text.write(
             "warning [\{repo_name}] Failed to fetch fresh PR metadata: \{e}\n",
           )
           pr_meta
@@ -175,14 +175,14 @@ pub async fn process_repository(
         fresh_pr_meta.comment_count,
       ) catch {
         e =>
-          @stdio.stderr.write(
+          @stdio.stderr.text.write(
             "warning [\{repo_name}] Failed to update PR cache: \{e}\n",
           )
       }
     }
     None => {
       // No PR yet, create one if AI makes changes
-      @stdio.stdout.write(
+      @stdio.stdout.text.write(
         "info [\{repo_name}] No PR exists, running AI to check if work is needed...\n",
       )
 
@@ -194,11 +194,11 @@ pub async fn process_repository(
       // Ensure .gitignore has required entries on the work branch
       ensure_gitignore_entries(clone_path, repo_name) catch {
         e =>
-          @stdio.stderr.write(
+          @stdio.stderr.text.write(
             "warning [\{repo_name}] Failed to update .gitignore: \{e}\n",
           )
       }
-      @stdio.stdout.write(
+      @stdio.stdout.text.write(
         "info [\{repo_name}] Running AI task: \{task_display_title(repo)}\n",
       )
       let prompt = task_prompt(repo, None)
@@ -206,17 +206,17 @@ pub async fn process_repository(
         e => @error.fail_with("AI task failed", e)
       }
       if session_id_opt is Some(session_id) {
-        @stdio.stdout.write(
+        @stdio.stdout.text.write(
           "info [\{repo_name}] Saving codex session ID: \{session_id}\n",
         )
         save_codex_session(config.db, repo.id, session_id) catch {
           e =>
-            @stdio.stderr.write(
+            @stdio.stderr.text.write(
               "warning [\{repo_name}] Failed to save codex session ID: \{e}\n",
             )
         }
       } else {
-        @stdio.stderr.write(
+        @stdio.stderr.text.write(
           "warning No thread ID available from codex session\n",
         )
       }
@@ -234,7 +234,7 @@ pub async fn process_repository(
         e => @error.fail_with("Failed to check if branch has changes", e)
       }
       if not(has_changes) {
-        @stdio.stdout.write(
+        @stdio.stdout.text.write(
           "info [\{repo_name}] No changes needed, marking as completed\n",
         )
         mark_completed(config.db, repo.id) catch {
@@ -247,7 +247,9 @@ pub async fn process_repository(
       push_branch(clone_path, branch_name) catch {
         e => @error.fail_with("Failed to push branch", e)
       }
-      @stdio.stdout.write("info [\{repo_name}] Changes made, creating PR...\n")
+      @stdio.stdout.text.write(
+        "info [\{repo_name}] Changes made, creating PR...\n",
+      )
       let pr_num = create_pr_from_branch(
         clone_path, repo, branch_name, generate_pr_metadata,
       ) catch {
@@ -262,9 +264,10 @@ pub async fn process_repository(
         e => @error.fail_with("Failed to read HEAD sha", e)
       }
       update_pr_cache(config.db, repo.id, head_sha, 0) catch {
-        e => @stdio.stderr.write("warning Failed to update PR cache: \{e}\n")
+        e =>
+          @stdio.stderr.text.write("warning Failed to update PR cache: \{e}\n")
       }
-      @stdio.stdout.write("info [\{repo_name}] PR #\{pr_num} created\n")
+      @stdio.stdout.text.write("info [\{repo_name}] PR #\{pr_num} created\n")
     }
   }
 }
@@ -272,7 +275,7 @@ pub async fn process_repository(
 ///|
 /// Get PR branch name from GitHub
 async fn get_pr_metadata(clone_path : String, pr_number : Int32) -> PrMetadata {
-  let (status, stdout, stderr) = @process.collect_output(
+  let res = @process.run(
     "gh",
     [
       "pr",
@@ -281,6 +284,8 @@ async fn get_pr_metadata(clone_path : String, pr_number : Int32) -> PrMetadata {
       "--json",
       "state,headRefName,headRefOid,comments",
     ],
+    stdout=Collect,
+    stderr=Collect,
     cwd=clone_path,
   ) catch {
     e =>
@@ -289,12 +294,12 @@ async fn get_pr_metadata(clone_path : String, pr_number : Int32) -> PrMetadata {
         e,
       )
   }
-  if status != 0 {
+  if res.exit_code != 0 {
     @error.fail(
-      "Failed to get PR metadata for \{clone_path} #\{pr_number}\n\{stderr.text()}",
+      "Failed to get PR metadata for \{clone_path} #\{pr_number}\n\{res.stderr_text()}",
     )
   }
-  let parsed = @json.parse(stdout.text()) catch {
+  let parsed = @json.parse(res.stdout_text()) catch {
     e => @error.fail_with("Failed to parse PR metadata JSON", e)
   }
   match parsed {
@@ -305,7 +310,7 @@ async fn get_pr_metadata(clone_path : String, pr_number : Int32) -> PrMetadata {
         "headRefOid": String(head_sha),
         "comments": Array(comments),
         ..
-      }
+      },
     ) =>
       PrMetadata::{
         state,
@@ -331,7 +336,7 @@ async fn get_head_sha(clone_path : String) -> String {
   let stdout = execute("git", ["rev-parse", "HEAD"], cwd=clone_path) catch {
     e => @error.reraise(e)
   }
-  stdout.trim_output()
+  trim_output(stdout)
 }
 
 ///|
@@ -341,37 +346,43 @@ async fn update_branch_from_remote(
   clone_path : String,
   branch_name : String,
 ) -> Unit {
-  let (status, stdout, _) = @process.collect_output(
+  let res = @process.run(
     "git",
     ["rev-parse", "--abbrev-ref", "\{branch_name}@{u}"],
+    stdout=Collect,
+    stderr=Discard,
     cwd=clone_path,
   ) catch {
     e => @error.fail_with("Failed to get remote tracking branch", e)
   }
-  if status != 0 {
+  if res.exit_code != 0 {
     // No remote tracking branch, skip update
-    @stdio.stdout.write(
+    @stdio.stdout.text.write(
       "info Branch \{branch_name} has no remote tracking branch\n",
     )
     return
   }
-  let remote_branch = stdout.trim_output()
-  @stdio.stdout.write(
+  let remote_branch = trim_output(res.stdout_text())
+  @stdio.stdout.text.write(
     "info Updating \{branch_name} to match remote \{remote_branch}...\n",
   )
 
   // Reset to remote branch (handles rebased/merged branches)
-  let (status_reset, _, reset_err) = @process.collect_output(
+  let reset_res = @process.run(
     "git",
     ["reset", "--hard", remote_branch],
+    stdout=Discard,
+    stderr=Collect,
     cwd=clone_path,
   ) catch {
     e => @error.fail_with("Failed to reset to remote branch", e)
   }
-  if status_reset != 0 {
-    @error.fail("Failed to reset branch to remote: \{reset_err.text()}")
+  if reset_res.exit_code != 0 {
+    @error.fail("Failed to reset branch to remote: \{reset_res.stderr_text()}")
   }
-  @stdio.stdout.write("info Successfully synced \{branch_name} with remote\n")
+  @stdio.stdout.text.write(
+    "info Successfully synced \{branch_name} with remote\n",
+  )
 }
 
 ///|
@@ -386,17 +397,17 @@ async fn checkout_branch(clone_path : String, branch_name : String) -> Unit {
   // First, ensure default branch is up to date
   let default_branch = git_repo.default_branch.unwrap_or("main")
   if !git_repo.checkout(default_branch) {
-    @stdio.stdout.write(
+    @stdio.stdout.text.write(
       "warning Failed to checkout default branch \{default_branch}\n",
     )
   } else {
     // Update default branch from remote
     git_repo.pull(branch=default_branch) catch {
       _ => {
-        @stdio.stdout.write("info Syncing default branch with remote...\n")
+        @stdio.stdout.text.write("info Syncing default branch with remote...\n")
         update_branch_from_remote(clone_path, default_branch) catch {
           e =>
-            @stdio.stderr.write(
+            @stdio.stderr.text.write(
               "warning Failed to sync default branch with remote: \{e}\n",
             )
         }
@@ -413,10 +424,12 @@ async fn checkout_branch(clone_path : String, branch_name : String) -> Unit {
   git_repo.pull(branch=branch_name) catch {
     _ => {
       // If pull fails, try explicit reset to remote
-      @stdio.stdout.write("info Syncing \{branch_name} with remote branch...\n")
+      @stdio.stdout.text.write(
+        "info Syncing \{branch_name} with remote branch...\n",
+      )
       let _ = update_branch_from_remote(clone_path, branch_name) catch {
         e => {
-          @stdio.stderr.write(
+          @stdio.stderr.text.write(
             "warning Failed to sync branch with remote: \{e}\n",
           )
           @error.reraise(e)
@@ -427,30 +440,34 @@ async fn checkout_branch(clone_path : String, branch_name : String) -> Unit {
 
   // Try to update the PR branch with the latest changes from default branch
   // This helps keep the PR branch up to date with the base branch
-  @stdio.stdout.write(
+  @stdio.stdout.text.write(
     "info Attempting to merge latest \{default_branch} into \{branch_name}...\n",
   )
-  let (merge_status, _, merge_err) = @process.collect_output(
+  let merge_res = @process.run(
     "git",
     ["merge", "--no-edit", default_branch],
+    stdout=Discard,
+    stderr=Collect,
     cwd=clone_path,
   ) catch {
     e => {
-      @stdio.stderr.write("warning Failed to merge \{default_branch}: \{e}\n")
+      @stdio.stderr.text.write(
+        "warning Failed to merge \{default_branch}: \{e}\n",
+      )
       return
     }
   }
-  if merge_status != 0 {
-    @stdio.stdout.write(
-      "warning Could not merge \{default_branch} into \{branch_name}: \{merge_err.text()}\n",
+  if merge_res.exit_code != 0 {
+    @stdio.stdout.text.write(
+      "warning Could not merge \{default_branch} into \{branch_name}: \{merge_res.stderr_text()}\n",
     )
-    @stdio.stdout.write("info Aborting merge...\n")
+    @stdio.stdout.text.write("info Aborting merge...\n")
     // Abort the merge to leave the branch in a clean state
     ignore(@process.run("git", ["merge", "--abort"], cwd=clone_path)) catch {
       _ => ()
     }
   } else {
-    @stdio.stdout.write(
+    @stdio.stdout.text.write(
       "info Successfully merged \{default_branch} into \{branch_name}\n",
     )
   }
@@ -477,10 +494,10 @@ async fn setup_work_branch(
   // Ensure we have latest from remote (pull or reset if rebase detected)
   git_repo.pull(branch=default_branch) catch {
     _ => {
-      @stdio.stdout.write("info Syncing default branch with remote...\n")
+      @stdio.stdout.text.write("info Syncing default branch with remote...\n")
       update_branch_from_remote(clone_path, default_branch) catch {
         e =>
-          @stdio.stderr.write(
+          @stdio.stderr.text.write(
             "warning Failed to sync default branch with remote: \{e}\n",
           )
       }
@@ -492,7 +509,7 @@ async fn setup_work_branch(
   git_repo.create_branch(branch_name, from_branch=default_branch) catch {
     e => @error.reraise(e)
   }
-  @stdio.stdout.write(
+  @stdio.stdout.text.write(
     "info Created branch \{branch_name} from \{default_branch}\n",
   )
   branch_name
@@ -527,7 +544,7 @@ async fn check_branch_has_changes(
   }
 
   // Parse commit count
-  let commit_count = @string.parse_int(stdout.trim_output()) catch {
+  let commit_count = @string.parse_int(trim_output(stdout)) catch {
     e => @error.fail_with("Failed to parse commit count", e)
   }
   commit_count > 0
@@ -552,12 +569,12 @@ async fn commit_changes(
       @error.fail("No changes to generate commit message for")
     }
     let commit_msg = generate_commit_message(repo, diff)
-    @stdio.stdout.write("info Commit message: \{commit_msg}\n")
+    @stdio.stdout.text.write("info Commit message: \{commit_msg}\n")
     if !git_repo.commit(commit_msg) {
       @error.fail("Failed to commit changes")
     }
   } else {
-    @stdio.stdout.write(
+    @stdio.stdout.text.write(
       "info No uncommitted changes, AI may have already committed\n",
     )
   }
@@ -569,16 +586,38 @@ async fn run_moon_tools_and_commit(
   clone_path : String,
   repo_name : String,
 ) -> Unit {
-  @stdio.stdout.write("info [\{repo_name}] Running moon fmt and moon info...\n")
+  @stdio.stdout.text.write(
+    "info [\{repo_name}] Running moon fmt and moon info...\n",
+  )
 
   // Run moon fmt (allow failure)
-  ignore(@process.collect_output("moon", ["fmt"], cwd=clone_path)) catch {
-    e => @stdio.stderr.write("warning [\{repo_name}] moon fmt failed: \{e}\n")
+  ignore(
+    @process.run(
+      "moon",
+      ["fmt"],
+      stdout=Discard,
+      stderr=Discard,
+      cwd=clone_path,
+    ),
+  ) catch {
+    e =>
+      @stdio.stderr.text.write("warning [\{repo_name}] moon fmt failed: \{e}\n")
   }
 
   // Run moon info (allow failure)
-  ignore(@process.collect_output("moon", ["info"], cwd=clone_path)) catch {
-    e => @stdio.stderr.write("warning [\{repo_name}] moon info failed: \{e}\n")
+  ignore(
+    @process.run(
+      "moon",
+      ["info"],
+      stdout=Discard,
+      stderr=Discard,
+      cwd=clone_path,
+    ),
+  ) catch {
+    e =>
+      @stdio.stderr.text.write(
+        "warning [\{repo_name}] moon info failed: \{e}\n",
+      )
   }
 
   // Commit any changes from formatting and info updates
@@ -586,16 +625,16 @@ async fn run_moon_tools_and_commit(
     e => @error.fail_with("Failed to discover repository", e)
   }
   if git_repo.has_changes() {
-    @stdio.stdout.write(
+    @stdio.stdout.text.write(
       "info [\{repo_name}] Committing formatting and interface changes...\n",
     )
     if !git_repo.commit("chore: run moon fmt and moon info") {
-      @stdio.stderr.write(
+      @stdio.stderr.text.write(
         "warning [\{repo_name}] Failed to commit moon tool changes\n",
       )
     }
   } else {
-    @stdio.stdout.write("info [\{repo_name}] No changes from moon tools\n")
+    @stdio.stdout.text.write("info [\{repo_name}] No changes from moon tools\n")
   }
 }
 
@@ -633,7 +672,7 @@ async fn create_pr_from_branch(
   let default_branch = git_repo.default_branch.unwrap_or("main")
 
   // Generate PR metadata using AI
-  @stdio.stdout.write("info Generating PR title and description...\n")
+  @stdio.stdout.text.write("info Generating PR title and description...\n")
   let diff_summary_opt = read_diff_summary(
     clone_path, default_branch, branch_name,
   )
@@ -641,7 +680,7 @@ async fn create_pr_from_branch(
     Some(diff_summary) => generate_pr_metadata(repo, diff_summary)
     None => (fallback_pr_title(), fallback_pr_body(repo.task))
   }
-  @stdio.stdout.write("info PR title: \{pr_title}\n")
+  @stdio.stdout.text.write("info PR title: \{pr_title}\n")
 
   // Extract target repo owner/name for PR creation
   let target_repo_path = repo.target_url
@@ -653,7 +692,7 @@ async fn create_pr_from_branch(
 
   // Create PR using gh CLI
   // When creating a PR on a fork, we need to specify the target repo explicitly
-  let (status, stdout, stderr) = @process.collect_output(
+  let res = @process.run(
     "gh",
     [
       "pr",
@@ -669,15 +708,17 @@ async fn create_pr_from_branch(
       "--repo",
       "\{target_owner}/\{target_repo}",
     ],
+    stdout=Collect,
+    stderr=Collect,
     cwd=clone_path,
   ) catch {
     e => @error.reraise(e)
   }
-  if status != 0 {
-    let error_output = stderr.text()
+  if res.exit_code != 0 {
+    let error_output = res.stderr_text()
     @error.fail("gh pr create failed: \{error_output}")
   }
-  let pr_url = stdout.trim_output()
+  let pr_url = trim_output(res.stdout_text())
 
   // Extract PR number from URL
   match @gh.extract_pr_number(pr_url) {
@@ -692,7 +733,7 @@ async fn ensure_repo_cloned(clone_path : String, url : String) -> Unit {
   if @fs.exists(clone_path) {
     return
   }
-  @stdio.stdout.write("info Cloning \{url} to \{clone_path}...\n")
+  @stdio.stdout.text.write("info Cloning \{url} to \{clone_path}...\n")
   let _ = @git.GitRepo::clone(url, clone_path) catch {
     e => @error.fail_with("Failed to clone repository", e)
   }
@@ -707,9 +748,9 @@ async fn ensure_gitignore_entries(
   let gitignore_path = "\{clone_path}/.gitignore"
 
   // Check if .gitignore exists
-  let content = @fs.read_file(gitignore_path).text() catch {
+  let content = @fs.read_text(gitignore_path) catch {
     e => {
-      @stdio.stderr.write("warning Could not read .gitignore: \{e}\n")
+      @stdio.stderr.text.write("warning Could not read .gitignore: \{e}\n")
       return
     }
   }
@@ -733,7 +774,7 @@ async fn ensure_gitignore_entries(
 
   // Update .gitignore if needed
   if !has_build || !has_target || !has_target_slash {
-    @stdio.stdout.write(
+    @stdio.stdout.text.write(
       "info [\{repo_name}] Updating .gitignore with missing entries...\n",
     )
     let mut new_content = content
@@ -763,48 +804,52 @@ async fn ensure_gitignore_entries(
     }
 
     // Write updated content
-    @fs.write_file(gitignore_path, new_content) catch {
+    @fs.write_text(gitignore_path, new_content) catch {
       e => @error.fail_with("Failed to update .gitignore", e)
     }
 
     // Stage the changes using git add
-    let (status, _, stderr) = @process.collect_output(
+    let add_res = @process.run(
       "git",
       ["add", ".gitignore"],
+      stdout=Discard,
+      stderr=Collect,
       cwd=clone_path,
     ) catch {
       e => {
-        @stdio.stderr.write("warning Failed to stage .gitignore: \{e}\n")
+        @stdio.stderr.text.write("warning Failed to stage .gitignore: \{e}\n")
         return
       }
     }
-    if status != 0 {
-      @stdio.stderr.write(
-        "warning Failed to stage .gitignore: \{stderr.text()}\n",
+    if add_res.exit_code != 0 {
+      @stdio.stderr.text.write(
+        "warning Failed to stage .gitignore: \{add_res.stderr_text()}\n",
       )
       return
     }
 
     // Commit the changes
     let commit_msg = "chore: update .gitignore for MoonBit artifacts"
-    let (commit_status, _, commit_stderr) = @process.collect_output(
+    let commit_res = @process.run(
       "git",
       ["commit", "-m", commit_msg],
+      stdout=Discard,
+      stderr=Collect,
       cwd=clone_path,
     ) catch {
       e => {
-        @stdio.stderr.write(
+        @stdio.stderr.text.write(
           "warning Failed to commit .gitignore update: \{e}\n",
         )
         return
       }
     }
-    if commit_status != 0 {
-      @stdio.stderr.write(
-        "warning Failed to commit .gitignore update: \{commit_stderr.text()}\n",
+    if commit_res.exit_code != 0 {
+      @stdio.stderr.text.write(
+        "warning Failed to commit .gitignore update: \{commit_res.stderr_text()}\n",
       )
     } else {
-      @stdio.stdout.write("info Committed .gitignore update\n")
+      @stdio.stdout.text.write("info Committed .gitignore update\n")
     }
   }
 }
@@ -823,7 +868,7 @@ async fn get_pr_state(clone_path : String, pr_number : Int32) -> String {
         e,
       )
   }
-  stdout.trim_output()
+  trim_output(stdout)
 }
 
 ///|
@@ -848,7 +893,7 @@ async fn get_pr_comments(clone_path : String, pr_number : Int32) -> String {
         e,
       )
   }
-  let comments = stdout.text()
+  let comments = stdout
   if comments.is_blank() {
     "No comments yet"
   } else {

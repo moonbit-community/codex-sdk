@@ -1,9 +1,9 @@
 import {
   "moonbitlang/core/string",
-  "moonbitlang/async",
+  "moonbitlang/core/async",
   "moonbitlang/x/sys",
-  "moonbitlang/async/fs",
-  "moonbitlang/async/stdio",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/stdio",
   "moonbit-community/codex/x/args",
   "moonbit-community/codex/x/error",
 }

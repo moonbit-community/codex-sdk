@@ -1,35 +1,40 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbit-community/codex-example/real_world/review_mbti/app"
 
 // Values
 pub async fn initialize() -> Job
 
 // Errors
+#derive(Show)
 pub suberror AppErrors {
   NeedHelp(String)
-} derive(Show)
+}
 
+#derive(Show)
 pub suberror PlanError {
   InvalidJson(String)
   MissingPackages(Array[String])
-} derive(Show)
+}
 
+#derive(Show)
 pub suberror ReviewError {
   EmptyResponse
-} derive(Show)
+}
 
+#derive(Show)
 pub suberror SummarizeError {
   EmptyResponse
-} derive(Show)
+}
 
 // Types and methods
+#derive(Show)
 pub struct GroupReview {
   group_name : String
   packages : Array[String]
   review : String
   success : Bool
   error : String
-} derive(Show)
+}
 
 pub struct Job {
   project_root : String
@@ -44,17 +49,19 @@ pub async fn Job::review_start(Self, Int32, PackageGroup) -> ReviewHandle
 pub async fn Job::summarize_results(Self, Array[GroupReview]) -> Unit
 pub async fn Job::summarize_start(Self, Int32) -> SummarizeHandle
 
+#derive(Show)
 pub struct PackageGroup {
   name : String
   packages : Array[String]
   rationale : String
-} derive(Show)
+}
 
+#derive(Show)
 pub struct PackageSummary {
   pkg_path : String
   file_path : String
   summary : String
-} derive(Show)
+}
 
 pub struct PlanHandle {
   summaries : Array[PackageSummary]

@@ -13,6 +13,7 @@
 // limitations under the License.
 
 ///|
+#derive(Debug)
 pub(all) struct AppPermissionsRequestApprovalRequest {
   thread_id : String
   turn_id : String
@@ -23,7 +24,7 @@ pub(all) struct AppPermissionsRequestApprovalRequest {
   reason : String?
   permissions : AppRequestPermissionProfile
   priv raw : Json
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppPermissionsRequestApprovalRequest with fn from_json(
@@ -61,10 +62,11 @@ pub impl FromJson for AppPermissionsRequestApprovalRequest with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppRequestPermissionProfile {
   network : AppAdditionalNetworkPermissions?
   file_system : AppAdditionalFileSystemPermissions?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppRequestPermissionProfile with fn from_json(value, path) {
@@ -85,10 +87,11 @@ pub impl FromJson for AppRequestPermissionProfile with fn from_json(value, path)
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppGrantedPermissionProfile {
   network : AppAdditionalNetworkPermissions?
   file_system : AppAdditionalFileSystemPermissions?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppGrantedPermissionProfile with fn to_json(profile) {
@@ -121,9 +124,10 @@ pub impl FromJson for AppGrantedPermissionProfile with fn from_json(value, path)
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppAdditionalNetworkPermissions {
   enabled : Bool?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppAdditionalNetworkPermissions with fn to_json(permissions) {
@@ -147,12 +151,13 @@ pub impl FromJson for AppAdditionalNetworkPermissions with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppAdditionalFileSystemPermissions {
   read : ArrayView[String]?
   write : ArrayView[String]?
   glob_scan_max_depth : UInt64?
   entries : ArrayView[AppFileSystemSandboxEntry]?
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppAdditionalFileSystemPermissions with fn to_json(
@@ -211,10 +216,11 @@ pub impl FromJson for AppAdditionalFileSystemPermissions with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppFileSystemSandboxEntry {
   path : AppFileSystemPath
   access : AppFileSystemAccessMode
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppFileSystemSandboxEntry with fn to_json(entry) {
@@ -233,11 +239,12 @@ pub impl FromJson for AppFileSystemSandboxEntry with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppFileSystemAccessMode {
   AppFileSystemReadAccess
   AppFileSystemWriteAccess
   AppFileSystemNoAccess
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppFileSystemAccessMode with fn to_json(access) {
@@ -259,11 +266,12 @@ pub impl FromJson for AppFileSystemAccessMode with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppFileSystemPath {
   AppFileSystemAbsolutePath(path~ : String)
   AppFileSystemGlobPattern(pattern~ : String)
   AppFileSystemSpecialPath(value~ : AppFileSystemSpecialPath)
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppFileSystemPath with fn to_json(path) {
@@ -307,6 +315,7 @@ pub impl FromJson for AppFileSystemPath with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppFileSystemSpecialPath {
   AppFileSystemRoot
   AppFileSystemMinimal
@@ -314,7 +323,7 @@ pub(all) enum AppFileSystemSpecialPath {
   AppFileSystemTmpdir
   AppFileSystemSlashTmp
   AppFileSystemUnknown(path~ : String, subpath~ : String?)
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppFileSystemSpecialPath with fn to_json(special) {
@@ -375,10 +384,11 @@ pub impl FromJson for AppFileSystemSpecialPath with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppPermissionGrantScope {
   AppPermissionGrantTurn
   AppPermissionGrantSession
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppPermissionGrantScope with fn to_json(scope) {
@@ -398,11 +408,12 @@ pub impl FromJson for AppPermissionGrantScope with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppChatgptAuthTokensRefreshRequest {
   reason : AppChatgptAuthTokensRefreshReason
   previous_account_id : String?
   priv raw : Json
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppChatgptAuthTokensRefreshRequest with fn from_json(
@@ -425,9 +436,10 @@ pub impl FromJson for AppChatgptAuthTokensRefreshRequest with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppChatgptAuthTokensRefreshReason {
   AppChatgptAuthTokensUnauthorized
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppChatgptAuthTokensRefreshReason with fn from_json(
@@ -444,9 +456,10 @@ pub impl FromJson for AppChatgptAuthTokensRefreshReason with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppAttestationGenerateRequest {
   priv raw : Json
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppAttestationGenerateRequest with fn from_json(
@@ -457,13 +470,14 @@ pub impl FromJson for AppAttestationGenerateRequest with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppMcpServerElicitationRequest {
   thread_id : String
   turn_id : String?
   server_name : String
   elicitation : AppMcpServerElicitationContent
   priv raw : Json
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpServerElicitationRequest with fn from_json(
@@ -498,11 +512,12 @@ pub impl FromJson for AppMcpServerElicitationRequest with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppMcpServerElicitationContent {
   AppMcpElicitationForm(
     meta~ : Json?,
     message~ : String,
-    requested_schema~ : AppMcpElicitationSchema
+    requested_schema~ : AppMcpElicitationSchema,
   )
   /// OpenAI's extended form schema. The app-server protocol intentionally
   /// forwards this schema as opaque JSON so clients can support new field
@@ -510,15 +525,15 @@ pub(all) enum AppMcpServerElicitationContent {
   AppMcpElicitationOpenAIForm(
     meta~ : Json?,
     message~ : String,
-    requested_schema~ : Json
+    requested_schema~ : Json,
   )
   AppMcpElicitationUrl(
     meta~ : Json?,
     message~ : String,
     url~ : String,
-    elicitation_id~ : String
+    elicitation_id~ : String,
   )
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpServerElicitationContent with fn from_json(
@@ -575,11 +590,12 @@ pub impl FromJson for AppMcpServerElicitationContent with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppMcpServerElicitationAction {
   AppMcpElicitationAccept
   AppMcpElicitationDecline
   AppMcpElicitationCancel
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for AppMcpServerElicitationAction with fn to_json(action) {
@@ -591,12 +607,13 @@ pub impl ToJson for AppMcpServerElicitationAction with fn to_json(action) {
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppMcpElicitationSchema {
   schema_uri : String?
   object_type : AppMcpElicitationObjectType
   properties : Map[String, AppMcpElicitationPrimitiveSchema]
   required : ArrayView[String]?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpElicitationSchema with fn from_json(value, path) {
@@ -622,9 +639,10 @@ pub impl FromJson for AppMcpElicitationSchema with fn from_json(value, path) {
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppMcpElicitationObjectType {
   AppMcpElicitationObject
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpElicitationObjectType with fn from_json(value, path) {
@@ -635,6 +653,7 @@ pub impl FromJson for AppMcpElicitationObjectType with fn from_json(value, path)
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppMcpElicitationPrimitiveSchema {
   AppMcpElicitationString(AppMcpElicitationStringSchema)
   AppMcpElicitationNumber(AppMcpElicitationNumberSchema)
@@ -642,10 +661,10 @@ pub(all) enum AppMcpElicitationPrimitiveSchema {
   AppMcpElicitationStringEnum(AppMcpElicitationStringEnumSchema)
   AppMcpElicitationTitledStringEnum(AppMcpElicitationTitledStringEnumSchema)
   AppMcpElicitationUntitledMultiSelect(
-    AppMcpElicitationUntitledMultiSelectSchema
+    AppMcpElicitationUntitledMultiSelectSchema,
   )
   AppMcpElicitationTitledMultiSelect(AppMcpElicitationTitledMultiSelectSchema)
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpElicitationPrimitiveSchema with fn from_json(
@@ -686,6 +705,7 @@ pub impl FromJson for AppMcpElicitationPrimitiveSchema with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppMcpElicitationStringSchema {
   title : String?
   description : String?
@@ -693,7 +713,7 @@ pub(all) struct AppMcpElicitationStringSchema {
   max_length : UInt32?
   format : AppMcpElicitationStringFormat?
   default : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpElicitationStringSchema with fn from_json(
@@ -727,12 +747,13 @@ pub impl FromJson for AppMcpElicitationStringSchema with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppMcpElicitationStringFormat {
   AppMcpElicitationEmailFormat
   AppMcpElicitationUriFormat
   AppMcpElicitationDateFormat
   AppMcpElicitationDateTimeFormat
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpElicitationStringFormat with fn from_json(
@@ -749,6 +770,7 @@ pub impl FromJson for AppMcpElicitationStringFormat with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppMcpElicitationNumberSchema {
   number_type : AppMcpElicitationNumberType
   title : String?
@@ -756,7 +778,7 @@ pub(all) struct AppMcpElicitationNumberSchema {
   minimum : Double?
   maximum : Double?
   default : Double?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpElicitationNumberSchema with fn from_json(
@@ -786,10 +808,11 @@ pub impl FromJson for AppMcpElicitationNumberSchema with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) enum AppMcpElicitationNumberType {
   AppMcpElicitationNumberTypeNumber
   AppMcpElicitationNumberTypeInteger
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpElicitationNumberType with fn from_json(value, path) {
@@ -801,11 +824,12 @@ pub impl FromJson for AppMcpElicitationNumberType with fn from_json(value, path)
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppMcpElicitationBooleanSchema {
   title : String?
   description : String?
   default : Bool?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpElicitationBooleanSchema with fn from_json(
@@ -830,13 +854,14 @@ pub impl FromJson for AppMcpElicitationBooleanSchema with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppMcpElicitationStringEnumSchema {
   title : String?
   description : String?
   enum_values : ArrayView[String]
   enum_names : ArrayView[String]?
   default : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpElicitationStringEnumSchema with fn from_json(
@@ -869,12 +894,13 @@ pub impl FromJson for AppMcpElicitationStringEnumSchema with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppMcpElicitationTitledStringEnumSchema {
   title : String?
   description : String?
   one_of : ArrayView[AppMcpElicitationConstOption]
   default : String?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpElicitationTitledStringEnumSchema with fn from_json(
@@ -901,6 +927,7 @@ pub impl FromJson for AppMcpElicitationTitledStringEnumSchema with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppMcpElicitationUntitledMultiSelectSchema {
   title : String?
   description : String?
@@ -908,7 +935,7 @@ pub(all) struct AppMcpElicitationUntitledMultiSelectSchema {
   max_items : UInt64?
   items : AppMcpElicitationUntitledEnumItems
   default : ArrayView[String]?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpElicitationUntitledMultiSelectSchema with fn from_json(
@@ -942,6 +969,7 @@ pub impl FromJson for AppMcpElicitationUntitledMultiSelectSchema with fn from_js
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppMcpElicitationTitledMultiSelectSchema {
   title : String?
   description : String?
@@ -949,7 +977,7 @@ pub(all) struct AppMcpElicitationTitledMultiSelectSchema {
   max_items : UInt64?
   items : AppMcpElicitationTitledEnumItems
   default : ArrayView[String]?
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpElicitationTitledMultiSelectSchema with fn from_json(
@@ -983,9 +1011,10 @@ pub impl FromJson for AppMcpElicitationTitledMultiSelectSchema with fn from_json
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppMcpElicitationUntitledEnumItems {
   enum_values : ArrayView[String]
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpElicitationUntitledEnumItems with fn from_json(
@@ -999,9 +1028,10 @@ pub impl FromJson for AppMcpElicitationUntitledEnumItems with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppMcpElicitationTitledEnumItems {
   any_of : ArrayView[AppMcpElicitationConstOption]
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpElicitationTitledEnumItems with fn from_json(
@@ -1024,10 +1054,11 @@ pub impl FromJson for AppMcpElicitationTitledEnumItems with fn from_json(
 }
 
 ///|
+#derive(Debug)
 pub(all) struct AppMcpElicitationConstOption {
   const_value : String
   title : String
-} derive(Debug)
+}
 
 ///|
 pub impl FromJson for AppMcpElicitationConstOption with fn from_json(

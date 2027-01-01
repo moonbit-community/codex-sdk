@@ -3,7 +3,7 @@ async fn ensure_module(path : String) -> Unit {
   if not(@fs.exists("\{path}/moon.mod.json")) {
     fail("No Moon module found at \{path}\n")
   }
-  let schema = @json.parse(@fs.read_file("\{path}/moon.mod.json").text())
+  let schema = @json.parse(@fs.read_text("\{path}/moon.mod.json"))
   guard schema is { "name": String(_), .. } else {
     fail("Invalid moon.mod.json at \{path} with content \{schema}")
   }

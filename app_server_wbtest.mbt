@@ -1934,7 +1934,7 @@ async test "session closes turn stream on raw non-retryable error" {
   guard event
     is AppRawNotification(
       rpc_method="error",
-      params=Some({ "willRetry": False, .. })
+      params=Some({ "willRetry": False, .. }),
     ) else {
     fail("expected raw non-retryable turn error")
   }
@@ -1998,7 +1998,7 @@ async test "session keeps turn stream open on raw retryable error" {
   guard event
     is AppRawNotification(
       rpc_method="error",
-      params=Some({ "willRetry": True, .. })
+      params=Some({ "willRetry": True, .. }),
     ) else {
     fail("expected raw retryable turn error")
   }

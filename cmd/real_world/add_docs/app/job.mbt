@@ -1,7 +1,8 @@
 ///|
+#derive(Show)
 pub suberror AppErrors {
   NeedHelp(String)
-} derive(Show)
+}
 
 ///|
 pub struct Job {
@@ -11,11 +12,12 @@ pub struct Job {
 }
 
 ///|
+#derive(Show)
 pub enum TaskStatus {
   Running
   WorktreeCreated(WorktreeInfo)
   Completed
-} derive(Show)
+}
 
 ///|
 pub struct TaskHandle {
@@ -52,7 +54,7 @@ pub async fn initialize() -> Job {
 pub async fn Job::task_start(config : Job, idx : Int32) -> TaskHandle {
   let pkg_path = config.packages[idx]
   let total = config.packages.length()
-  @stdio.stdout.write(
+  @stdio.stdout.text.write(
     "info [\{idx + 1}/\{total}] - Starting documentation for \{pkg_path}\n",
   )
   TaskHandle::{
@@ -79,15 +81,15 @@ pub async fn TaskHandle::setup(self : TaskHandle) -> TaskEnv {
   self.worktree = Some(worktree)
   self.status = TaskStatus::WorktreeCreated(worktree)
   if worktree.reused_branch {
-    @stdio.stdout.write(
+    @stdio.stdout.text.write(
       "info [\{pkg_path}] - Branch \{worktree.branch_name} already exists, creating worktree only...\n",
     )
   } else {
-    @stdio.stdout.write(
+    @stdio.stdout.text.write(
       "info [\{pkg_path}] - Creating worktree and branch \{worktree.branch_name}...\n",
     )
   }
-  @stdio.stdout.write(
+  @stdio.stdout.text.write(
     "info [\{pkg_path}] - Created git worktree at \{worktree.tmp_path}\n",
   )
   TaskEnv::{ worktree_path: worktree.tmp_path, }
@@ -105,9 +107,10 @@ pub fn TaskHandle::prompt(self : TaskHandle) -> String {
 }
 
 ///|
+#derive(Show)
 pub suberror ValidationError {
   TaskNotCompleted
-} derive(Show)
+}
 
 ///|
 pub fn TaskHandle::validate(
@@ -143,11 +146,11 @@ pub async fn TaskHandle::finish(
   let pkg_path = self.pkg_path
   match session_id {
     Some(id) =>
-      @stdio.stdout.write(
+      @stdio.stdout.text.write(
         "info [\{pkg_path}] - [\{id}] - AI declared fin for package at \{pkg_path}\n",
       )
     None =>
-      @stdio.stdout.write(
+      @stdio.stdout.text.write(
         "info [\{pkg_path}] - AI declared fin for package at \{pkg_path}\n",
       )
   }
@@ -163,13 +166,13 @@ pub async fn TaskHandle::finish(
   }
   self.cleanup(force=false)
   self.status = TaskStatus::Completed
-  @stdio.stdout.write("info [\{pkg_path}] - Task finished normally\n")
+  @stdio.stdout.text.write("info [\{pkg_path}] - Task finished normally\n")
   TaskResult::{ pkg_path, success: true, error: "", }
 }
 
 ///|
 pub async fn TaskHandle::error(self : TaskHandle, error : Error) -> TaskResult {
-  @stdio.stderr.write("error [\{self.pkg_path}] - Exception: \{error}\n")
+  @stdio.stderr.text.write("error [\{self.pkg_path}] - Exception: \{error}\n")
   self.cleanup(force=true)
   TaskResult::{
     pkg_path: self.pkg_path,
@@ -185,7 +188,7 @@ async fn TaskHandle::cleanup(self : TaskHandle, force? : Bool) -> Unit {
       if not(
           remove_worktree(self.config.project_root, worktree.tmp_path, force?),
         ) {
-        @stdio.stderr.write(
+        @stdio.stderr.text.write(
           "warning [\{self.pkg_path}] - Failed to remove git worktree at \{worktree.tmp_path}\n",
         )
       }
@@ -196,12 +199,12 @@ async fn TaskHandle::cleanup(self : TaskHandle, force? : Bool) -> Unit {
 ///|
 pub async fn Job::summarize(config : Job, results : Array[TaskResult]) -> Unit {
   if results.is_empty() {
-    @stdio.stdout.write("No packages to process. Exiting.\n")
+    @stdio.stdout.text.write("No packages to process. Exiting.\n")
     return
   }
   let successful = results.filter(fn(r) { r.success }).length()
   let failed = results.filter(fn(r) { not(r.success) })
-  @stdio.stdout.write(
+  @stdio.stdout.text.write(
     (
       $|
       $|\{"=".repeat(80)}
@@ -215,9 +218,9 @@ pub async fn Job::summarize(config : Job, results : Array[TaskResult]) -> Unit {
     ),
   )
   if failed.length() > 0 {
-    @stdio.stdout.write("\nFailed packages:\n")
+    @stdio.stdout.text.write("\nFailed packages:\n")
     for f in failed {
-      @stdio.stdout.write("  - \{f.pkg_path}: \{f.error}\n")
+      @stdio.stdout.text.write("  - \{f.pkg_path}: \{f.error}\n")
     }
   }
 }

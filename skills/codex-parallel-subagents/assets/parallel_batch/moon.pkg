@@ -1,9 +1,11 @@
 import {
+  "moonbitlang/core/json",
+  "moonbitlang/core/ref",
   "moonbitlang/core/string",
   "moonbit-community/codex",
-  "moonbitlang/async",
-  "moonbitlang/async/stdio",
-  "moonbitlang/async/fs",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/async/fs",
   "moonbitlang/x/sys",
 }
 

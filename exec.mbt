@@ -62,10 +62,10 @@ fn CodexExec::new(executable_path~ : String = "codex") -> CodexExec {
 ///
 /// # Returns
 /// An iterator that yields String lines from the Codex output
-async fn[T] CodexExec::run(
+async fn CodexExec::run(
   self : Self,
   args : CodexExecArgs,
-  taskgroup : @async.TaskGroup[T],
+  taskgroup : @async.TaskGroup,
 ) -> @generator.AsyncGenerator[String] raise Error {
   // Build command arguments
   let command_args : Array[String] = ["exec", "--experimental-json"]
@@ -172,33 +172,41 @@ async fn[T] CodexExec::run(
   // CodexExec
   @generator.AsyncGenerator::new(
     async fn(yield_) {
-      let stdin = @process.write_to_process() catch {
-        e => raise @error.reraise(e)
-      }
-      let stdout = @process.read_from_process() catch {
-        e => raise @error.reraise(e)
-      }
       @async.with_task_group(taskgroup => {
+        let proc = @process.spawn(
+          taskgroup,
+          self.executable_path,
+          command_args,
+          stdin=FeedFromParent,
+          stdout=Collect,
+          stderr=Collect,
+          inherit_env=args.codex_options.env is None,
+          extra_env~,
+        ) catch {
+          e => raise @error.reraise(e)
+        }
+        taskgroup.add_defer(() => {
+          proc.stdin.close()
+          proc.stdout.close()
+          proc.stderr.close()
+        })
         taskgroup.spawn_bg(() => {
-          let (exit_code, stderr) = @process.collect_stderr(
-            self.executable_path,
-            command_args,
-            stdin=stdin.0,
-            stdout=stdout.1,
-            inherit_env=args.codex_options.env is None,
-            extra_env~,
-          )
+          defer proc.stdin.close()
+          proc.stdin.text.write(args.input)
+        })
+        let stderr_task = taskgroup.spawn(() => {
+          defer proc.stderr.close()
+          proc.stderr.text.read_all()
+        })
+        taskgroup.spawn_bg(() => {
+          let exit_code = proc.wait()
+          let stderr = stderr_task.wait()
           if exit_code != 0 {
-            @error.fail("Codex CLI failed: \{stderr.text()}")
+            @error.fail("Codex CLI failed: \{stderr}")
           }
         })
-        taskgroup.spawn_bg(() => {
-          defer stdin.1.close()
-          stdin.1.write(args.input)
-        })
-        let reader = stdout.0
-        defer reader.close()
-        while reader.read_until("\n") is Some(text) {
+        defer proc.stdout.close()
+        while proc.stdout.text.read_until("\n") is Some(text) {
           yield_(text) catch {
             @generator.Return => return
             e => raise @error.reraise(e)

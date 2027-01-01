@@ -7,15 +7,20 @@ struct PackageSummary {
 ///|
 /// Find all directories containing moon.pkg.json using `find` command
 async fn find_packages(root : String) -> Array[String] {
-  let (exit_code, stdout, _stderr) = @process.collect_output("find", [
-    root, "-name", "moon.pkg.json", "-type", "f", "-not", "-path", "*/.mooncakes/*",
-    "-not", "-path", "*/_build/*", "-not", "-path", "*/target/*",
-  ])
-  if exit_code != 0 {
+  let res = @process.run(
+    "find",
+    [
+      root, "-name", "moon.pkg.json", "-type", "f", "-not", "-path", "*/.mooncakes/*",
+      "-not", "-path", "*/_build/*", "-not", "-path", "*/target/*",
+    ],
+    stdout=Collect,
+    stderr=Discard,
+  )
+  if res.exit_code != 0 {
     return []
   }
   let packages : Array[String] = []
-  for line in stdout.text().split("\n") {
+  for line in res.stdout_text().split("\n") {
     let line = line.to_string().trim()
     if !line.is_empty() {
       // Get directory containing moon.pkg.json
@@ -39,7 +44,7 @@ async fn find_packages(root : String) -> Array[String] {
 /// Read pkg.generated.mbti if it exists
 async fn read_mbti(pkg_dir : String) -> String? {
   let path = "\{pkg_dir}/pkg.generated.mbti"
-  let content = @fs.read_file(path).text() catch { _ => return None }
+  let content = @fs.read_text(path) catch { _ => return None }
   Some(content)
 }
 
@@ -54,9 +59,7 @@ async fn read_sources(pkg_dir : String) -> String {
     if entry.has_suffix(".mbt") &&
       !entry.has_suffix("_test.mbt") &&
       !entry.has_suffix("_wbtest.mbt") {
-      let content = @fs.read_file("\{pkg_dir}/\{entry}").text() catch {
-        _ => continue
-      }
+      let content = @fs.read_text("\{pkg_dir}/\{entry}") catch { _ => continue }
       sources.push("// \{entry}\n\{content}")
     }
   }
@@ -139,7 +142,7 @@ async fn main {
   let workdir = @sys.get_env_vars().get("CODEX_WORKDIR").unwrap_or(".")
   let packages = find_packages(workdir) catch { _ => [] }
   if packages.is_empty() {
-    @stdio.stdout.write("No packages found.\n")
+    @stdio.stdout.text.write("No packages found.\n")
     return
   }
   let codex = @codex.Codex::new()
@@ -158,12 +161,12 @@ async fn main {
       })
     }
   })
-  @stdio.stdout.write("== Package Summaries ==\n")
+  @stdio.stdout.text.write("== Package Summaries ==\n")
   for s in summaries {
-    @stdio.stdout.write("\n## \{s.path}\n\{s.summary}\n")
+    @stdio.stdout.text.write("\n## \{s.path}\n\{s.summary}\n")
   }
   let overall = summarize_all(codex, summaries, workdir) catch {
     e => "ERROR: \{e}"
   }
-  @stdio.stdout.write("\n== Overall Project Summary ==\n\{overall}\n")
+  @stdio.stdout.text.write("\n== Overall Project Summary ==\n\{overall}\n")
 }

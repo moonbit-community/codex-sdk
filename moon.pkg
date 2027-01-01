@@ -1,8 +1,8 @@
 import {
-  "moonbitlang/async",
+  "moonbitlang/core/async",
   "moonbit-community/codex/generator",
-  "moonbitlang/async/fs",
-  "moonbitlang/async/process",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
   "moonbit-community/codex/x/error",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",

@@ -20,9 +20,9 @@ fn extract_owner_repo(url : String) -> (String, String)? {
 }
 
 ///|
-/// Trim whitespace from output data
-fn &@io.Data::trim_output(data : Self) -> String raise {
-  data.text().trim(char_set=" \t\n\r").to_string()
+/// Trim whitespace from output string
+fn trim_output(data : String) -> String {
+  data.trim(char_set=" \t\n\r").to_string()
 }
 
 ///|
@@ -40,7 +40,7 @@ pub fn task_display_title(repo : RepositoryRecord) -> String {
 ///|
 /// Read repository URLs from file
 async fn read_repos_file(path : String) -> Array[String] {
-  let content = @fs.read_file(path).text() catch { e => @error.reraise(e) }
+  let content = @fs.read_text(path) catch { e => @error.reraise(e) }
   let repos = []
   for line in content.split("\n") {
     let trimmed = line.trim(char_set=" \t\n\r").to_string()
@@ -127,26 +127,30 @@ async fn execute(
   args : Array[String],
   extra_env? : Map[String, String],
   inherit_env? : Bool,
-  stdin? : &@process.ProcessInput,
+  stdin? : @process.ProcessInput,
   cwd? : String,
-) -> &@io.Data {
-  let (status, stdout, stderr) = @process.collect_output(
+) -> String {
+  let res = @process.run(
     cmd,
     args,
     extra_env?,
     inherit_env?,
     stdin?,
+    stdout=Collect,
+    stderr=Collect,
     cwd?=cwd.map(path => path[:]),
   ) catch {
     e => @error.reraise(e)
   }
-  let stderr = stderr.text() catch { e => @error.reraise(e) }
-  if status != 0 {
+  let stderr = res.stderr_text() catch { e => @error.reraise(e) }
+  if res.exit_code != 0 {
     @error.fail(
-      "Command \{cmd} failed with exit code \{status}. Stderr: \{stderr}",
+      "Command \{cmd} failed with exit code \{res.exit_code}. Stderr: \{stderr}",
     )
   }
-  stdout
+  res.stdout_text() catch {
+    e => @error.reraise(e)
+  }
 }
 
 ///|
@@ -165,35 +169,43 @@ async fn check_write_access(repo_url : String) -> Bool {
     Some(pair) => pair
     None => return false
   }
-  let (status, stdout, _) = @process.collect_output("gh", [
-    "repo",
-    "view",
-    "\{owner}/\{repo}",
-    "--json",
-    "viewerPermission",
-    "--jq",
-    ".viewerPermission",
-  ]) catch {
+  let res = @process.run(
+    "gh",
+    [
+      "repo",
+      "view",
+      "\{owner}/\{repo}",
+      "--json",
+      "viewerPermission",
+      "--jq",
+      ".viewerPermission",
+    ],
+    stdout=Collect,
+    stderr=Discard,
+  ) catch {
     _ => return false
   }
-  if status != 0 {
+  if res.exit_code != 0 {
     return false
   }
-  has_write_permission(stdout.trim_output())
+  has_write_permission(trim_output(res.stdout_text()))
 }
 
 ///|
 /// Get current GitHub user login
 async fn get_current_user() -> String? {
-  let (status, stdout, _) = @process.collect_output("gh", [
-    "api", "user", "--jq", ".login",
-  ]) catch {
+  let res = @process.run(
+    "gh",
+    ["api", "user", "--jq", ".login"],
+    stdout=Collect,
+    stderr=Discard,
+  ) catch {
     _ => return None
   }
-  if status != 0 {
+  if res.exit_code != 0 {
     return None
   }
-  Some(stdout.trim_output())
+  Some(trim_output(res.stdout_text()))
 }
 
 ///|
@@ -209,15 +221,20 @@ fn fork_candidate_name(repo : String, attempt : Int32) -> String {
 ///|
 /// Get repository nameWithOwner and parent nameWithOwner (empty if no parent)
 async fn get_repo_name_and_parent(owner_repo : String) -> (String, String)? {
-  let (status, stdout, _) = @process.collect_output("gh", [
-    "repo", "view", owner_repo, "--json", "nameWithOwner,parent", "--jq", ".nameWithOwner + \"|\" + (.parent.nameWithOwner // \"\")",
-  ]) catch {
+  let res = @process.run(
+    "gh",
+    [
+      "repo", "view", owner_repo, "--json", "nameWithOwner,parent", "--jq", ".nameWithOwner + \"|\" + (.parent.nameWithOwner // \"\")",
+    ],
+    stdout=Collect,
+    stderr=Discard,
+  ) catch {
     _ => return None
   }
-  if status != 0 {
+  if res.exit_code != 0 {
     return None
   }
-  let output = stdout.trim_output()
+  let output = trim_output(res.stdout_text())
   guard output.split("|").collect() is [name, parent] else { return None }
   Some((name.to_string(), parent.to_string()))
 }
@@ -225,13 +242,16 @@ async fn get_repo_name_and_parent(owner_repo : String) -> (String, String)? {
 ///|
 /// Check if a repository exists on GitHub.
 async fn ensure_repo_exists(owner_repo : String) -> Unit {
-  let (status, _stdout, stderr) = @process.collect_output("gh", [
-    "repo", "view", owner_repo, "--json", "nameWithOwner",
-  ]) catch {
+  let res = @process.run(
+    "gh",
+    ["repo", "view", owner_repo, "--json", "nameWithOwner"],
+    stdout=Discard,
+    stderr=Collect,
+  ) catch {
     e => @error.fail_with("Failed to check repository existence", e)
   }
-  if status != 0 {
-    @error.fail("Repository not found: \{owner_repo}. \{stderr.text()}")
+  if res.exit_code != 0 {
+    @error.fail("Repository not found: \{owner_repo}. \{res.stderr_text()}")
   }
 }
 
@@ -242,21 +262,26 @@ async fn try_create_fork_url(
   current_user : String,
   fork_name : String,
 ) -> String? {
-  @stdio.stdout.write("info Creating fork \{current_user}/\{fork_name}...\n")
-  let (status, _stdout, stderr) = @process.collect_output("gh", [
-    "repo", "fork", original_repo, "--clone=false", "--fork-name", fork_name,
-  ]) catch {
+  @stdio.stdout.text.write(
+    "info Creating fork \{current_user}/\{fork_name}...\n",
+  )
+  let res = @process.run(
+    "gh",
+    ["repo", "fork", original_repo, "--clone=false", "--fork-name", fork_name],
+    stdout=Discard,
+    stderr=Collect,
+  ) catch {
     e => {
-      @stdio.stderr.write("warning Failed to create fork: \{e}\n")
+      @stdio.stderr.text.write("warning Failed to create fork: \{e}\n")
       return None
     }
   }
-  if status != 0 {
-    let error_text = stderr.text()
+  if res.exit_code != 0 {
+    let error_text = res.stderr_text()
     if error_text.contains("HTTP 404") {
       @error.fail("Repository not found: \{original_repo}")
     }
-    @stdio.stderr.write("warning Failed to create fork: \{error_text}\n")
+    @stdio.stderr.text.write("warning Failed to create fork: \{error_text}\n")
     return None
   }
   let fork_url = @async.retry(
@@ -272,11 +297,11 @@ async fn try_create_fork_url(
     },
   ) catch {
     e => {
-      @stdio.stderr.write("warning Failed to verify fork: \{e}\n")
+      @stdio.stderr.text.write("warning Failed to verify fork: \{e}\n")
       return None
     }
   }
-  @stdio.stdout.write("info Fork URL: \{fork_url}\n")
+  @stdio.stdout.text.write("info Fork URL: \{fork_url}\n")
   Some(fork_url)
 }
 
@@ -285,10 +310,12 @@ async fn try_create_fork_url(
 async fn get_target_repo_url(original_url : String) -> String {
   // First check if we have write access to the original repo
   if check_write_access(original_url) {
-    @stdio.stdout.write("info Write access confirmed for \{original_url}\n")
+    @stdio.stdout.text.write(
+      "info Write access confirmed for \{original_url}\n",
+    )
     return original_url
   }
-  @stdio.stdout.write(
+  @stdio.stdout.text.write(
     "info No write access to \{original_url}, checking for fork...\n",
   )
   let (owner, repo) = match extract_owner_repo(original_url) {
@@ -312,10 +339,10 @@ async fn get_target_repo_url(original_url : String) -> String {
       Some((name, parent)) =>
         if parent == original_repo {
           let fork_url = "https://github.com/\{name}.git"
-          @stdio.stdout.write("info Using existing fork: \{fork_url}\n")
+          @stdio.stdout.text.write("info Using existing fork: \{fork_url}\n")
           return fork_url
         } else {
-          @stdio.stdout.write(
+          @stdio.stdout.text.write(
             "info Fork name \{candidate_owner_repo} is not a fork of \{original_repo}, trying next...\n",
           )
         }
@@ -323,7 +350,7 @@ async fn get_target_repo_url(original_url : String) -> String {
         match try_create_fork_url(original_repo, current_user, fork_name) {
           Some(fork_url) => return fork_url
           None =>
-            @stdio.stdout.write(
+            @stdio.stdout.text.write(
               "info Failed to create fork \{candidate_owner_repo}, trying next...\n",
             )
         }

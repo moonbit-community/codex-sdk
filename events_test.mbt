@@ -23,8 +23,8 @@ test "parse started command execution with empty output" {
         command~,
         aggregated_output~,
         exit_code~,
-        status~
-      )
+        status~,
+      ),
     ) => {
       debug_inspect(
         id,
@@ -117,7 +117,7 @@ test "parse completed collab tool call" {
         prompt~,
         status~,
         ..
-      )
+      ),
     ) => {
       guard tool is SpawnAgent else { fail("expected spawn_agent collab tool") }
       guard status is Completed else {

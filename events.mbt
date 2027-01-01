@@ -127,6 +127,7 @@ pub impl @json.FromJson for Event with fn from_json(value, path) {
 
 ///|
 /// Describes the usage of tokens during a turn.
+#derive(Debug)
 pub struct Usage {
   /// The number of input tokens used during the turn
   input_tokens : Int32
@@ -139,7 +140,7 @@ pub struct Usage {
   output_tokens : Int32
   /// The number of reasoning output tokens used during the turn
   reasoning_output_tokens : Int32
-} derive(Debug)
+}
 
 ///|
 pub impl ToJson for Usage with fn to_json(usage) {
@@ -186,6 +187,7 @@ pub impl FromJson for Usage with fn from_json(value, path) {
 }
 
 ///|
+#derive(ToJson, FromJson)
 pub struct ThreadError {
   message : String
-} derive(ToJson, FromJson)
+}

@@ -110,9 +110,9 @@ pub suberror Running
 /// 
 /// It is encouraged to set `no_wait` to true to avoid resource leaks, and spawn the generator
 /// in a dedicated TaskGroup with the consumer.
-pub fn[T, G] AsyncGenerator::new(
+pub fn[T] AsyncGenerator::new(
   f : async (async (T) -> Unit) -> Unit,
-  taskgroup : @async.TaskGroup[G],
+  taskgroup : @async.TaskGroup,
   no_wait~ : Bool = true,
 ) -> AsyncGenerator[T] {
   let in_ = @async.Queue::Queue(kind=Blocking(1))

@@ -14,10 +14,11 @@ struct TaskResult {
 }
 
 ///|
+#derive(FromJson)
 struct TaskInput {
   label : String
   prompt : String
-} derive(FromJson)
+}
 
 ///|
 /// Parse command line arguments
@@ -48,12 +49,12 @@ fn parse_args(args : Array[String]) -> (Int32, Int32, String?) {
 /// Read tasks from JSON file or stdin
 async fn read_tasks(file : String?) -> Array[Task] raise Error {
   let content = match file {
-    Some(path) => @fs.read_file(path).text() catch { e => raise e }
-    None => @stdio.stdin.read_all().text()
+    Some(path) => @fs.read_text(path) catch { e => raise e }
+    None => @stdio.stdin.text.read_all()
   }
   let json = @json.parse(content) catch { e => raise e }
   guard json is Array(items) else {
-    raise @builtin.Failure("Expected JSON array of tasks")
+    raise Failure("Expected JSON array of tasks")
   }
   let tasks : Array[Task] = []
   for i, item in items {
@@ -72,7 +73,7 @@ async fn log_progress(
   success : Bool,
 ) -> Unit {
   let status = if success { "OK" } else { "FAIL" }
-  @stdio.stderr.write("[\{completed}/\{total}] \{status}: \{label}\n")
+  @stdio.stderr.text.write("[\{completed}/\{total}] \{status}: \{label}\n")
 }
 
 ///|
@@ -133,12 +134,12 @@ async fn main {
   // Read tasks from file or stdin
   let all_tasks = read_tasks(file) catch {
     e => {
-      @stdio.stderr.write("Error reading tasks: \{e}\n")
+      @stdio.stderr.text.write("Error reading tasks: \{e}\n")
       return
     }
   }
   if all_tasks.is_empty() {
-    @stdio.stderr.write("No tasks provided\n")
+    @stdio.stderr.text.write("No tasks provided\n")
     return
   }
 
@@ -158,12 +159,12 @@ async fn main {
     tasks.push(all_tasks[i])
   }
   if tasks.is_empty() {
-    @stdio.stderr.write(
+    @stdio.stderr.text.write(
       "No tasks in range (offset=\{offset}, limit=\{limit}, total=\{all_tasks.length()})\n",
     )
     return
   }
-  @stdio.stderr.write(
+  @stdio.stderr.text.write(
     "Processing \{tasks.length()} tasks (offset=\{offset}, parallelism=\{parallelism})\n",
   )
   let codex = @codex.Codex::new()
@@ -196,7 +197,7 @@ async fn main {
   results.sort_by_key(fn(r) { r.index })
 
   // Output results to stdout as JSON
-  @stdio.stdout.write("[\n")
+  @stdio.stdout.text.write("[\n")
   for i, result in results {
     let error_json = match result.error {
       Some(e) => "\"" + escape_json(e) + "\""
@@ -205,15 +206,17 @@ async fn main {
     let output_escaped = escape_json(result.output)
     let json = "  {\"label\": \"\{result.label}\", \"output\": \"\{output_escaped}\", \"error\": \{error_json}}"
     if i < results.length() - 1 {
-      @stdio.stdout.write(json + ",\n")
+      @stdio.stdout.text.write(json + ",\n")
     } else {
-      @stdio.stdout.write(json + "\n")
+      @stdio.stdout.text.write(json + "\n")
     }
   }
-  @stdio.stdout.write("]\n")
+  @stdio.stdout.text.write("]\n")
 
   // Summary to stderr
   let failed = results.filter(fn(r) { r.error is Some(_) }).length()
   let succeeded = results.length() - failed
-  @stdio.stderr.write("Completed: \{succeeded} succeeded, \{failed} failed\n")
+  @stdio.stderr.text.write(
+    "Completed: \{succeeded} succeeded, \{failed} failed\n",
+  )
 }
