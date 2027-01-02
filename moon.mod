@@ -1,6 +1,6 @@
 name = "moonbit-community/codex"
 
-version = "0.151.1"
+version = "0.152.0"
 
 import {
   "moonbitlang/x@0.5.6",
